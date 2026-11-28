@@ -426,11 +426,11 @@
           </div>
 
           <!-- 4 Game Scenes Grid -->
-          <div class="flex-1 grid grid-cols-2 gap-2 overflow-y-auto pr-0.5 content-start">
+          <div class="flex-1 grid grid-cols-2 auto-rows-[minmax(116px,1fr)] sm:auto-rows-[minmax(144px,1fr)] gap-2.5 overflow-y-auto pr-0.5 py-0.5 min-h-0">
             <div
               v-for="s in displayedSceneList"
               :key="s.mode"
-              class="p-2 sm:p-2.5 rounded-2xl border transition-all flex flex-col justify-between gap-1.5"
+              class="h-full p-2.5 sm:p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2"
               :class="[
                 props.activeSceneMode === s.mode
                   ? 'bg-gradient-to-br from-[#FFFDF8] to-[#F7EEDF] border-amber-600 ring-2 ring-amber-500/50 shadow-md'
@@ -440,18 +440,18 @@
               <!-- Card Top: Full Scene Name + Occupancy -->
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center flex-wrap gap-1">
-                    <span class="font-black text-[11px] sm:text-xs text-[#2A1E14] font-serif-title leading-snug break-words">
+                  <div class="flex items-center flex-wrap gap-1.5">
+                    <span class="font-black text-sm sm:text-base md:text-[17px] text-red-700 font-serif-title leading-snug break-words tracking-wide">
                       {{ s.name }}
                     </span>
                     <span
                       v-if="props.activeSceneMode === s.mode"
-                      class="px-1 py-0.2 rounded-full bg-amber-600 text-amber-100 text-[9px] font-mono font-bold shrink-0"
+                      class="px-1.5 py-0.2 rounded-full bg-amber-600 text-amber-100 text-[9px] font-mono font-bold shrink-0"
                     >
                       在座
                     </span>
                   </div>
-                  <div class="text-[9px] text-[#8C755E] font-serif mt-0.5 leading-tight">
+                  <div class="text-[10px] sm:text-[11px] text-[#8C755E] font-serif mt-1 leading-tight">
                     {{ s.desc }}
                   </div>
                 </div>
