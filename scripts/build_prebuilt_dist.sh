@@ -38,20 +38,10 @@ if [ "$MODE" = "--hash-only" ]; then
   exit 0
 fi
 
-echo "=== Building clean frontend dist (hash: ${FRONTEND_HASH:0:12}...) ==="
-rm -rf dist
-npx vite build
-rm -rf dist/assets/aistudio dist/*.apk
-
-printf '%s' "$FRONTEND_HASH" > dist/.frontend-hash
-if command -v git >/dev/null 2>&1 && git rev-parse HEAD >/dev/null 2>&1; then
-  git rev-parse HEAD > dist/.git-sha
-fi
-
-if [ "$MODE" = "--prebuilt" ] || [ "$MODE" = "--all" ]; then
+pack_prebuilt_archive() {
   mkdir -p prebuilt
   PREBUILT_TMP="$(mktemp -d)"
-  trap 'rm -rf "$PREBUILT_TMP"' EXIT
+  trap 'rm -rf "$PREBUILT_TMP"' RETURN
   mkdir -p "$PREBUILT_TMP/dist"
   cp -a dist/index.html "$PREBUILT_TMP/dist/"
   cp -a dist/assets "$PREBUILT_TMP/dist/"
@@ -66,6 +56,35 @@ if [ "$MODE" = "--prebuilt" ] || [ "$MODE" = "--all" ]; then
   [ -f dist/.git-sha ] && cp -a dist/.git-sha "$PREBUILT_TMP/dist/"
   tar -C "$PREBUILT_TMP" -czf prebuilt/dist-core.tar.gz dist
   echo "Updated prebuilt/dist-core.tar.gz ($(du -h prebuilt/dist-core.tar.gz | awk '{print $1}'))"
+}
+
+if [ "$MODE" = "--pack-dist" ]; then
+  if [ ! -f "dist/index.html" ]; then
+    echo "dist/index.html missing; building first..."
+    rm -rf dist
+    npx vite build
+  fi
+  rm -rf dist/assets/aistudio dist/*.apk
+  printf '%s' "$FRONTEND_HASH" > dist/.frontend-hash
+  if command -v git >/dev/null 2>&1 && git rev-parse HEAD >/dev/null 2>&1; then
+    git rev-parse HEAD > dist/.git-sha
+  fi
+  pack_prebuilt_archive
+  exit 0
+fi
+
+echo "=== Building clean frontend dist (hash: ${FRONTEND_HASH:0:12}...) ==="
+rm -rf dist
+npx vite build
+rm -rf dist/assets/aistudio dist/*.apk
+
+printf '%s' "$FRONTEND_HASH" > dist/.frontend-hash
+if command -v git >/dev/null 2>&1 && git rev-parse HEAD >/dev/null 2>&1; then
+  git rev-parse HEAD > dist/.git-sha
+fi
+
+if [ "$MODE" = "--prebuilt" ] || [ "$MODE" = "--all" ]; then
+  pack_prebuilt_archive
 fi
 
 if [ "$MODE" = "--release-tar" ] || [ "$MODE" = "--all" ]; then

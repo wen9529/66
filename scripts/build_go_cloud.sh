@@ -2,10 +2,21 @@
 set -e
 echo "=== Cloud Go Builder ==="
 
-# 1. Build frontend if dist/index.html is missing
+# 1. Build frontend if dist/index.html is missing or older than source files
+NEED_FRONTEND_REBUILD=false
 if [ ! -f "dist/index.html" ]; then
+  NEED_FRONTEND_REBUILD=true
+else
+  NEWER_SRC=$(find index.html vite.config.ts tsconfig.json package.json server_url.txt src public -type f \
+    ! -path 'public/assets/aistudio/*' ! -name 'app-config.json' ! -name '*.apk' -newer dist/index.html 2>/dev/null | head -n 1 || true)
+  [ -n "$NEWER_SRC" ] && NEED_FRONTEND_REBUILD=true
+fi
+
+if [ "$NEED_FRONTEND_REBUILD" = true ]; then
   npm run lint
-  bash scripts/build_prebuilt_dist.sh dist
+  bash scripts/build_prebuilt_dist.sh --prebuilt
+elif [ -f "scripts/build_prebuilt_dist.sh" ]; then
+  bash scripts/build_prebuilt_dist.sh --pack-dist
 fi
 
 # 2. Check or download Go if not present

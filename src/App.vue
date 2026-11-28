@@ -55,9 +55,6 @@
             <span>试玩</span>
           </button>
 
-          <!-- 4. PWA 安装到桌面应用按钮 (替代旧APK直下，自动匹配当前域名与.env配置) -->
-          <PWAInstallButton />
-
           <!-- 5. 实时网络网速状态按钮 (普通玩家仅静默检测状态，管理员可打开配置) -->
           <button
             type="button"
@@ -949,7 +946,6 @@ import TermuxDeploySection from './components/TermuxDeploySection.vue';
 import Game3DEffects from './components/effects/Game3DEffects.vue';
 import InsufficientCoinsModal from './components/InsufficientCoinsModal.vue';
 import ServerConfigModal from './components/ServerConfigModal.vue';
-import PWAInstallButton from './components/PWAInstallButton.vue';
 import { useOnlineStatus } from './composables/usePWAInstall';
 import { getRemoteServerUrl, getWebSocketUrl, resolveApiUrl, setAuthToken } from './utils/networkConfig';
 

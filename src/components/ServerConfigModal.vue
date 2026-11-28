@@ -175,7 +175,7 @@
           <!-- Termux Local Deployment Guidance -->
           <div class="p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D8C7B0] text-[10px] text-[#6B5744] leading-relaxed">
             💡 <strong>手机 Termux / PWA 部署提示：</strong>
-            推荐直接通过 Termux 域名访问并点击顶部「📲 安装桌面」添加到手机主屏幕，即可自动读取当前服务端配置并享受全屏免地址栏沉浸体验！
+            推荐直接通过 Termux 域名访问并在浏览器菜单中选择「添加到主屏幕」，即可自动读取当前服务端配置并享受全屏免地址栏沉浸体验！
           </div>
         </div>
 

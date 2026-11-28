@@ -263,9 +263,9 @@ NEED_DIST_CHECK=false
 if [ "$UPDATE_DIST" = true ] || [ ! -f "dist/index.html" ]; then
   NEED_DIST_CHECK=true
 elif [ -z "$SAVED_FRONTEND_HASH" ] || [ "$CURRENT_FRONTEND_HASH" != "$SAVED_FRONTEND_HASH" ]; then
-  echo -e "${AMBER}  -> 检测到前端源码指纹变更，准备更新 dist/ 静态产物...${NC}"
+  echo -e "${AMBER}  -> 检测到前端源码指纹变更，准备覆盖旧 dist/ 静态产物...${NC}"
   NEED_DIST_CHECK=true
-elif [ -n "$CURRENT_PREBUILT_HASH" ] && [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ] && [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ]; then
+elif [ -n "$CURRENT_PREBUILT_HASH" ] && [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ]; then
   echo -e "${AMBER}  -> 检测到仓库内置 prebuilt/dist-core.tar.gz 已更新，准备刷新 dist/...${NC}"
   NEED_DIST_CHECK=true
 elif [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ] && [ -n "$PREBUILT_BUNDLE" ] && [ "$DIST_BUNDLE" != "$PREBUILT_BUNDLE" ]; then
@@ -276,14 +276,38 @@ fi
 if [ "$NEED_DIST_CHECK" = true ]; then
   DIST_UPDATED=false
 
-  # 优先命中与当前源码指纹完全一致的仓库内置 prebuilt/dist-core.tar.gz（零网络误差，百分百匹配 src/）
+  # 1. 优先命中与当前源码指纹完全一致的仓库内置 prebuilt/dist-core.tar.gz（零网络误差，百分百匹配 src/）
   if [ "$UPDATE_DIST" = false ] && [ -n "$PREBUILT_INNER_HASH" ] && [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ]; then
     unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
-    echo -e "${GREEN}  -> 仓库内置预编译包 prebuilt/dist-core.tar.gz 与当前源码完全一致 (${PREBUILT_BUNDLE:-ok})，已更新 dist/！${NC}"
+    echo -e "${GREEN}  -> 仓库内置预编译包 prebuilt/dist-core.tar.gz 与当前源码完全一致 (${PREBUILT_BUNDLE:-ok})，已覆盖更新 dist/！${NC}"
     DIST_UPDATED=true
   fi
 
-  # 若未直接命中本地精确预编译包（或显式指定 --update-dist），检查远端 GitHub Releases dist.tar.gz
+  # 2. 若本机安装有 npm/node，直接按最新源码在本地编译覆盖旧 dist/（自动校验 package.json 依赖变更）
+  if [ "$DIST_UPDATED" = false ] && [ "$UPDATE_DIST" = false ] && command -v npm >/dev/null 2>&1; then
+    echo -e "${AMBER}  -> 尝试使用本地 npm 执行 Vite 构建最新前端覆盖旧 dist/...${NC}"
+    set +e
+    PKG_HASH=$({ [ -f "package.json" ] && calc_text_hash < package.json; [ -f "package-lock.json" ] && calc_text_hash < package-lock.json; } | calc_text_hash)
+    SAVED_PKG_HASH=""
+    [ -f "node_modules/.pkg-hash" ] && SAVED_PKG_HASH=$(cat "node_modules/.pkg-hash" 2>/dev/null || true)
+    if [ ! -d "node_modules" ] || [ "$PKG_HASH" != "$SAVED_PKG_HASH" ]; then
+      npm install --no-audit --no-fund
+      [ $? -eq 0 ] && [ -d "node_modules" ] && printf '%s' "$PKG_HASH" > node_modules/.pkg-hash
+    fi
+    rm -rf dist && npx vite build
+    BUILD_RES=$?
+    set -e
+    if [ $BUILD_RES -eq 0 ] && [ -f "dist/index.html" ]; then
+      rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
+      printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
+      echo -e "${GREEN}  -> 本地 Vite 构建成功，已覆盖旧 dist/！${NC}"
+      DIST_UPDATED=true
+    else
+      echo -e "${RED}  -> [警告] npm 编译失败或因移动端架构受限，回退检查远端/内置预编译包...${NC}"
+    fi
+  fi
+
+  # 3. 无 npm 或显式 --update-dist 时，检查远端 GitHub Releases dist.tar.gz
   if [ "$DIST_UPDATED" = false ]; then
     REMOTE_URL=$(git config --get remote.origin.url 2>/dev/null || true)
     REPO_SLUG=""
@@ -320,28 +344,25 @@ if [ "$NEED_DIST_CHECK" = true ]; then
           rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash
           printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
           [ -n "$REMOTE_ETAG" ] && printf '%s' "$REMOTE_ETAG" > dist/.release-etag
-          echo -e "${GREEN}  -> 远端前端包 dist.tar.gz 指纹与当前源码完全一致 (${REMOTE_BUNDLE:-ok})，已更新 dist/！${NC}"
+          echo -e "${GREEN}  -> 远端前端包 dist.tar.gz 指纹与当前源码完全一致 (${REMOTE_BUNDLE:-ok})，已覆盖更新 dist/！${NC}"
           DIST_UPDATED=true
         elif [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ]; then
           rm -f dist.tar.gz.tmp
           echo -e "${AMBER}  -> [提示] 远端 dist-latest (${REMOTE_BUNDLE:-unknown}) 尚未同步到最新源码，自动改用与源码精确匹配的内置 prebuilt/dist-core.tar.gz (${PREBUILT_BUNDLE:-ok})！${NC}"
           unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
           DIST_UPDATED=true
+        elif [ ! -f "dist/index.html" ] || [ "$UPDATE_DIST" = true ]; then
+          rm -rf dist
+          tar -xzf dist.tar.gz.tmp
+          rm -f dist.tar.gz.tmp
+          mkdir -p dist
+          rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash
+          printf '%s' "${REMOTE_INNER_HASH:-stale-remote}" > dist/.frontend-hash
+          [ -n "$REMOTE_ETAG" ] && printf '%s' "$REMOTE_ETAG" > dist/.release-etag
+          echo -e "${AMBER}  -> [注意] 远端 dist.tar.gz (${REMOTE_BUNDLE:-unknown}) 与源码指纹未完全对齐，已暂存拉取结果，建议待 Actions 完成后再执行 --update-dist。${NC}"
+          DIST_UPDATED=true
         else
-          echo -e "${AMBER}  -> [注意] 远端 dist.tar.gz (${REMOTE_BUNDLE:-unknown}) 指纹与当前 src/ 不完全一致 (${REMOTE_INNER_HASH:-none} != ${CURRENT_FRONTEND_HASH:0:12})。${NC}"
-          if ! command -v npm >/dev/null 2>&1; then
-            rm -rf dist
-            tar -xzf dist.tar.gz.tmp
-            rm -f dist.tar.gz.tmp
-            mkdir -p dist
-            rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash
-            printf '%s' "${REMOTE_INNER_HASH:-stale-remote}" > dist/.frontend-hash
-            [ -n "$REMOTE_ETAG" ] && printf '%s' "$REMOTE_ETAG" > dist/.release-etag
-            echo -e "${AMBER}  -> 已暂用远端 dist.tar.gz（保留其真实指纹标记，待 Actions 编译完成后再次运行脚本将自动升级）。${NC}"
-            DIST_UPDATED=true
-          else
-            rm -f dist.tar.gz.tmp
-          fi
+          rm -f dist.tar.gz.tmp
         fi
       else
         rm -f dist.tar.gz.tmp
@@ -349,29 +370,15 @@ if [ "$NEED_DIST_CHECK" = true ]; then
     fi
   fi
 
-  # 若远端未命中精确版本且本机有 npm，优先本地 Vite 构建
-  if [ "$DIST_UPDATED" = false ] && command -v npm >/dev/null 2>&1; then
-    echo -e "${AMBER}  -> 尝试使用本地 npm 执行 Vite 构建最新前端...${NC}"
-    set +e
-    [ ! -d "node_modules" ] && npm install --no-audit --no-fund
-    rm -rf dist && npx vite build
-    BUILD_RES=$?
-    set -e
-    if [ $BUILD_RES -eq 0 ] && [ -f "dist/index.html" ]; then
-      rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
-      printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
-      echo -e "${GREEN}  -> 本地 Vite 构建成功！${NC}"
+  # 4. 若仓库更新了 prebuilt/dist-core.tar.gz 或初次部署缺失 dist/，使用 prebuilt/dist-core.tar.gz 覆盖
+  if [ "$DIST_UPDATED" = false ] && [ -f "prebuilt/dist-core.tar.gz" ] && tar -tzf prebuilt/dist-core.tar.gz >/dev/null 2>&1; then
+    if [ ! -f "dist/index.html" ] || [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ]; then
+      unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
+      echo -e "${GREEN}  -> 已启用仓库内置预编译前端包 prebuilt/dist-core.tar.gz + public/ 覆盖 dist/ (${PREBUILT_BUNDLE:-ok})！${NC}"
       DIST_UPDATED=true
     else
-      echo -e "${RED}  -> [警告] npm 编译失败或因移动端架构受限，回退使用 prebuilt/dist-core.tar.gz...${NC}"
+      echo -e "${RED}  -> [警告] 前端源码已变更，但当前环境无 npm 且 prebuilt/dist-core.tar.gz 与远端 Releases 尚未同步最新构建产物！${NC}"
     fi
-  fi
-
-  # 最终离线/回退使用 prebuilt/dist-core.tar.gz
-  if [ "$DIST_UPDATED" = false ] && [ -f "prebuilt/dist-core.tar.gz" ] && tar -tzf prebuilt/dist-core.tar.gz >/dev/null 2>&1; then
-    unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
-    echo -e "${GREEN}  -> 已启用仓库内置预编译前端包 prebuilt/dist-core.tar.gz + public/ (${PREBUILT_BUNDLE:-ok})！${NC}"
-    DIST_UPDATED=true
   fi
 
   if [ "$DIST_UPDATED" = false ] && [ -f "go-server/dist/index.html" ] && [ ! -f "dist/index.html" ]; then

@@ -220,7 +220,7 @@ if [ "$UPDATE_DIST" = true ] || [ ! -f "dist/index.html" ]; then
   NEED_DIST_CHECK=true
 elif [ -z "$SAVED_FRONTEND_HASH" ] || [ "$CURRENT_FRONTEND_HASH" != "$SAVED_FRONTEND_HASH" ]; then
   NEED_DIST_CHECK=true
-elif [ -n "$CURRENT_PREBUILT_HASH" ] && [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ] && [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ]; then
+elif [ -n "$CURRENT_PREBUILT_HASH" ] && [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ]; then
   NEED_DIST_CHECK=true
 elif [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ] && [ -n "$PREBUILT_BUNDLE" ] && [ "$DIST_BUNDLE" != "$PREBUILT_BUNDLE" ]; then
   NEED_DIST_CHECK=true
@@ -231,7 +231,22 @@ if [ "$NEED_DIST_CHECK" = true ]; then
 
   if [ "$UPDATE_DIST" = false ] && [ -n "$PREBUILT_INNER_HASH" ] && [ "$PREBUILT_INNER_HASH" = "$CURRENT_FRONTEND_HASH" ]; then
     unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
-    echo -e "${GREEN}  -> 仓库内置预编译包 prebuilt/dist-core.tar.gz 与当前源码完全一致 (${PREBUILT_BUNDLE:-ok})，已更新 dist/！${NC}"
+    echo -e "${GREEN}  -> 仓库内置预编译包 prebuilt/dist-core.tar.gz 与当前源码完全一致 (${PREBUILT_BUNDLE:-ok})，已覆盖更新 dist/！${NC}"
+    DIST_UPDATED=true
+  fi
+
+  if [ "$DIST_UPDATED" = false ] && [ "$UPDATE_DIST" = false ] && command -v npm >/dev/null 2>&1; then
+    PKG_HASH=$({ [ -f "package.json" ] && calc_text_hash < package.json; [ -f "package-lock.json" ] && calc_text_hash < package-lock.json; } | calc_text_hash)
+    SAVED_PKG_HASH=""
+    [ -f "node_modules/.pkg-hash" ] && SAVED_PKG_HASH=$(cat "node_modules/.pkg-hash" 2>/dev/null || true)
+    if [ ! -d "node_modules" ] || [ "$PKG_HASH" != "$SAVED_PKG_HASH" ]; then
+      npm install --no-audit --no-fund
+      [ -d "node_modules" ] && printf '%s' "$PKG_HASH" > node_modules/.pkg-hash
+    fi
+    rm -rf dist && npx vite build
+    rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
+    mkdir -p dist
+    printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
     DIST_UPDATED=true
   fi
 
@@ -272,7 +287,7 @@ if [ "$NEED_DIST_CHECK" = true ]; then
           rm -f dist.tar.gz.tmp
           unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
           DIST_UPDATED=true
-        elif ! command -v npm >/dev/null 2>&1; then
+        elif [ ! -f "dist/index.html" ] || [ "$UPDATE_DIST" = true ]; then
           rm -rf dist
           tar -xzf dist.tar.gz.tmp
           rm -f dist.tar.gz.tmp
@@ -291,16 +306,10 @@ if [ "$NEED_DIST_CHECK" = true ]; then
   fi
 
   if [ "$DIST_UPDATED" = false ]; then
-    if command -v npm >/dev/null 2>&1; then
-      [ ! -d "node_modules" ] && npm install --no-audit --no-fund
-      rm -rf dist && npx vite build
-      rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
-      mkdir -p dist
-      printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
-    elif [ -f "prebuilt/dist-core.tar.gz" ] && tar -tzf prebuilt/dist-core.tar.gz >/dev/null 2>&1; then
+    if [ -f "prebuilt/dist-core.tar.gz" ] && tar -tzf prebuilt/dist-core.tar.gz >/dev/null 2>&1 && { [ ! -f "dist/index.html" ] || [ "$CURRENT_PREBUILT_HASH" != "$SAVED_PREBUILT_HASH" ]; }; then
       unpack_prebuilt_dist "$PREBUILT_INNER_HASH" "$CURRENT_PREBUILT_HASH"
       echo -e "${GREEN}  -> 已启用仓库内置预编译前端包 prebuilt/dist-core.tar.gz + public/ 覆盖旧产物${NC}"
-    elif [ -f "go-server/dist/index.html" ]; then
+    elif [ ! -f "dist/index.html" ] && [ -f "go-server/dist/index.html" ]; then
       rm -rf dist && mkdir -p dist && cp -r go-server/dist/. dist/
     fi
   fi

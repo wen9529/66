@@ -50,6 +50,9 @@ if [ "$NEED_FRONTEND_BUILD" = true ]; then
     printf '%s' "$EXPECTED_HASH" > dist/.frontend-hash
   elif command -v npm >/dev/null 2>&1; then
     echo "[1/4] 正在使用 Vite 编译最新前端静态资源并覆盖旧产物..."
+    if [ ! -d "node_modules" ] || [ "package.json" -nt "node_modules" ]; then
+      npm install --no-audit --no-fund
+    fi
     bash scripts/build_prebuilt_dist.sh dist
   elif [ -f "prebuilt/dist-core.tar.gz" ] && tar -tzf prebuilt/dist-core.tar.gz >/dev/null 2>&1; then
     echo "[1/4] 正在解压内置预编译前端包 prebuilt/dist-core.tar.gz + public/..."
