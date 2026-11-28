@@ -3005,8 +3005,16 @@ function connectWs(forceReconnect = false) {
           });
           if (recentVoicedHistory.length > 40) recentVoicedHistory.pop();
         }
-        addDanmaku(msg.message.sender, msg.message.avatar || '👤', msg.message.text, msg.message.prop);
-        triggerSpeechBubble(`${msg.message.sender}: ${msg.message.text}`);
+        const isRecordedVoiceChat = Boolean(
+          voiceSrc ||
+          msg.message?.audioUrl ||
+          msg.message?.audio ||
+          (msg.message?.voice && typeof msg.message?.text === 'string' && msg.message.text.includes('[牌桌实时语音'))
+        );
+        if (!isRecordedVoiceChat) {
+          addDanmaku(msg.message.sender, msg.message.avatar || '👤', msg.message.text, msg.message.prop);
+          triggerSpeechBubble(`${msg.message.sender}: ${msg.message.text}`);
+        }
       } else if (msg.type === 'user_coins_updated') {
         const cleanUserPhone = String(userProfile.phone || '').trim().replace(/\D/g, '');
         const cleanMsgPhone = String(msg.phone || '').trim().replace(/\D/g, '');
