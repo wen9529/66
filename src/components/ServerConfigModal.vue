@@ -12,7 +12,7 @@
                 <span
                   class="text-[10px] px-2 py-0.5 rounded-full border font-mono font-bold bg-[#EFE5D3] text-[#3C2C1E] border-[#D8C7B0]"
                 >
-                  {{ isNative ? '📱 安卓原生APK' : '🌐 网页端环境' }}
+                  {{ isStandalonePwa ? '📱 PWA 桌面应用' : '🌐 网页端环境' }}
                 </span>
               </div>
               <p class="text-[11px] text-[#6B5744] mt-0.5">
@@ -174,8 +174,8 @@
 
           <!-- Termux Local Deployment Guidance -->
           <div class="p-2.5 rounded-xl bg-[#FFFDF8] border border-[#D8C7B0] text-[10px] text-[#6B5744] leading-relaxed">
-            💡 <strong>手机 Termux 部署提示：</strong>
-            Android 9+ 系统要求开启明文通信（已内置 <code>usesCleartextTraffic</code> 支持），本地手机对战直接填写 <code>http://127.0.0.1:3000</code> 即可免流量超低延迟秒级对战！
+            💡 <strong>手机 Termux / PWA 部署提示：</strong>
+            推荐直接通过 Termux 域名访问并点击顶部「📲 安装桌面」添加到手机主屏幕，即可自动读取当前服务端配置并享受全屏免地址栏沉浸体验！
           </div>
         </div>
 
@@ -208,7 +208,7 @@ import {
   getServerPresets,
   getRemoteServerUrl,
   setRemoteServerUrl,
-  isNativeApkEnvironment,
+  isStandalonePwaEnvironment,
   resolveApiUrl,
   testServerConnection,
 } from '../utils/networkConfig';
@@ -225,7 +225,7 @@ const emit = defineEmits<{
   (e: 'server-updated', url: string): void;
 }>();
 
-const isNative = ref(isNativeApkEnvironment());
+const isStandalonePwa = ref(isStandalonePwaEnvironment());
 const currentUrl = ref(getRemoteServerUrl());
 const inputUrl = ref(currentUrl.value);
 const SERVER_PRESETS = ref(getServerPresets());

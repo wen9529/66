@@ -31,7 +31,6 @@ var (
 	privateNet172Re = regexp.MustCompile(`^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$`)
 	ttsStripRe      = regexp.MustCompile(`[^\p{Han}a-zA-Z0-9，。！、？]`)
 	ttsDanLeadRe    = regexp.MustCompile(`^单([0-9一二三四五六七八九十勾圈老K尖A-Z])`)
-	gitRepoRe       = regexp.MustCompile(`github\.com[:/]([^\s/]+/[^\s/.]+)`)
 	voiceDataURLRe  = regexp.MustCompile(`^data:(audio/[a-zA-Z0-9.+-]+)(?:;[a-zA-Z0-9.=_-]+)*;base64,([A-Za-z0-9+/=]+)$`)
 	activeBundleRe  = regexp.MustCompile(`index-[A-Za-z0-9_-]+\.js`)
 )
@@ -192,20 +191,6 @@ func parseRequestJSON(r *http.Request) (map[string]interface{}, error) {
 	return out, nil
 }
 
-func getGitHubRepoName() string {
-	if envRepo := strings.TrimSpace(os.Getenv("GITHUB_REPO")); envRepo != "" {
-		return strings.TrimSuffix(envRepo, ".git")
-	}
-	for _, p := range []string{".git/config", "../.git/config"} {
-		if raw, err := os.ReadFile(p); err == nil {
-			if m := gitRepoRe.FindStringSubmatch(string(raw)); len(m) > 1 {
-				return strings.TrimSuffix(m[1], ".git")
-			}
-		}
-	}
-	return "wen775866/yy"
-}
-
 func isTrustedOrigin(origin, reqHost string, sm *StorageManager) bool {
 	trimmed := strings.TrimSpace(origin)
 	if trimmed == "" {
@@ -258,11 +243,7 @@ func isTrustedOrigin(origin, reqHost string, sm *StorageManager) bool {
 func isPublicCORSEndpoint(path string) bool {
 	if path == "/api/health" ||
 		path == "/api/tts" ||
-		strings.HasPrefix(path, "/api/voice/") ||
-		path == "/api/apk/status" ||
-		path == "/api/download/apk" ||
-		path == "/api/apk/release" ||
-		path == "/api/apk/debug" {
+		strings.HasPrefix(path, "/api/voice/") {
 		return true
 	}
 	return !strings.HasPrefix(path, "/api/")
@@ -343,48 +324,6 @@ func bookingUserFromRequest(r *http.Request, h *Hub, fallbackID string) (userID,
 	return uid, "", "", 0, ""
 }
 
-func serveAPKFileOrRedirect(w http.ResponseWriter, r *http.Request, fileName string) {
-	candidates := []string{
-		filepath.Join("dist", fileName),
-		filepath.Join("dist", "app-latest.apk"),
-		filepath.Join("apk", fileName),
-		filepath.Join("apk", "app-latest.apk"),
-		filepath.Join("..", "apk", fileName),
-		filepath.Join("..", "apk", "app-latest.apk"),
-		filepath.Join("public", fileName),
-		filepath.Join("public", "apk", fileName),
-	}
-	for _, lc := range candidates {
-		st, err := os.Stat(lc)
-		if err == nil && !st.IsDir() && st.Size() >= 4200000 {
-			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
-			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fileName))
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Disposition")
-			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-			w.Header().Set("Pragma", "no-cache")
-			w.Header().Set("Expires", "0")
-			if r.Method == http.MethodHead {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			f, err := os.Open(lc)
-			if err == nil {
-				defer f.Close()
-				w.WriteHeader(http.StatusOK)
-				_, _ = io.Copy(w, f)
-				return
-			}
-		}
-	}
-	repo := getGitHubRepoName()
-	mirror := fmt.Sprintf("https://ghproxy.net/https://github.com/%s/releases/download/latest-apk/%s", repo, fileName)
-	w.Header().Set("Location", mirror)
-	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	w.WriteHeader(http.StatusFound)
-}
-
 func setStaticContentTypeAndCache(w http.ResponseWriter, cleanPath string) {
 	ext := strings.ToLower(filepath.Ext(cleanPath))
 	switch ext {
@@ -398,6 +337,8 @@ func setStaticContentTypeAndCache(w http.ResponseWriter, cleanPath string) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 	case ".json":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	case ".webmanifest":
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
 	case ".mp3":
 		w.Header().Set("Content-Type", "audio/mpeg")
 	case ".wav":
@@ -408,13 +349,11 @@ func setStaticContentTypeAndCache(w http.ResponseWriter, cleanPath string) {
 		w.Header().Set("Content-Type", "image/jpeg")
 	case ".woff2":
 		w.Header().Set("Content-Type", "font/woff2")
-	case ".apk":
-		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	}
 
 	if strings.HasPrefix(cleanPath, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else if cleanPath == "index.html" || cleanPath == "app-config.json" || cleanPath == "manifest.json" || ext == ".apk" {
+	} else if cleanPath == "index.html" || cleanPath == "app-config.json" || cleanPath == "manifest.json" || cleanPath == "manifest.webmanifest" || cleanPath == "sw.js" || cleanPath == "registerSW.js" {
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		w.Header().Set("Pragma", "no-cache")
 		w.Header().Set("Expires", "0")
@@ -584,110 +523,6 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 			"timestamp":      nowMs(),
 		})
 	})
-
-	mux.HandleFunc("/api/apk/status", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		isDebug := r.URL.Query().Get("variant") == "debug"
-		fileName := "chess-game-release.apk"
-		if isDebug {
-			fileName = "chess-game-debug.apk"
-		}
-		repo := getGitHubRepoName()
-
-		var diskInfo map[string]interface{}
-		for _, p := range []string{"apk/apk-build-info.json", "../apk/apk-build-info.json"} {
-			if raw, err := os.ReadFile(p); err == nil {
-				if json.Unmarshal(raw, &diskInfo) == nil {
-					break
-				}
-			}
-		}
-
-		var fileSize int64 = 6380401
-		if diskInfo != nil {
-			if sz, ok := diskInfo["fileSize"].(float64); ok && int64(sz) >= 4200000 {
-				fileSize = int64(sz)
-			}
-		}
-		isLocal := false
-		for _, lc := range []string{
-			filepath.Join("apk", fileName),
-			filepath.Join("apk", "app-latest.apk"),
-			filepath.Join("..", "apk", fileName),
-			filepath.Join("..", "apk", "app-latest.apk"),
-		} {
-			if st, err := os.Stat(lc); err == nil && !st.IsDir() && st.Size() >= 4200000 {
-				fileSize = st.Size()
-				isLocal = true
-				break
-			}
-		}
-		if !isLocal {
-			headURL := fmt.Sprintf("https://ghproxy.net/https://github.com/%s/releases/download/latest-apk/%s", repo, fileName)
-			if resp, err := newResilientHTTPClient(h.storage, 2500*time.Millisecond, true).Head(headURL); err == nil {
-				if cl := resp.Header.Get("Content-Length"); cl != "" {
-					if sz, pErr := strconv.ParseInt(cl, 10, 64); pErr == nil && sz >= 4200000 {
-						fileSize = sz
-					}
-				}
-				_ = resp.Body.Close()
-			}
-		}
-		fileSizeMb := fmt.Sprintf("%.2f MB", float64(fileSize)/(1024.0*1024.0))
-		if diskInfo == nil {
-			diskInfo = map[string]interface{}{
-				"version":     "1.0.4",
-				"buildTime":   "GitHub Actions 官方全量编译 (正式签名版)",
-				"fileSizeMb":  fileSizeMb,
-				"fileSize":    fileSize,
-				"description": "三大经典国粹棋牌 - Android 官方最新全量发布版",
-			}
-		}
-		sendJSON(w, http.StatusOK, map[string]interface{}{
-			"success":    true,
-			"repo":       repo,
-			"apkExists":  true,
-			"fileSize":   fileSize,
-			"fileSizeMb": fileSizeMb,
-			"isLocal":    isLocal,
-			"mtime":      time.Now().UTC().Format(time.RFC3339),
-			"buildInfo":  diskInfo,
-		})
-	})
-
-	handleRebuildNotice := func(w http.ResponseWriter, r *http.Request) {
-		allowed := false
-		h.storage.WithDBRead(func(db *DatabaseSchema) { allowed = h.storage.authenticateAdmin(r, db) })
-		if !allowed {
-			sendJSON(w, http.StatusForbidden, map[string]interface{}{"success": false, "error": "需要管理员权限方可执行构建"})
-			return
-		}
-		sendJSON(w, http.StatusBadRequest, map[string]interface{}{
-			"success": false,
-			"error":   "当前为纯 Go 单体全栈服务端模式，请使用 go-server/build_single_binary.sh 构建最新资源与二进制",
-		})
-	}
-	mux.HandleFunc("/api/apk/rebuild", handleRebuildNotice)
-	mux.HandleFunc("/api/download/apk/rebuild", handleRebuildNotice)
-
-	handleAPKDownload := func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		isDebug := r.URL.Path == "/api/apk/debug" || r.URL.Query().Get("variant") == "debug"
-		fileName := "chess-game-release.apk"
-		if isDebug {
-			fileName = "chess-game-debug.apk"
-		}
-		serveAPKFileOrRedirect(w, r, fileName)
-	}
-	mux.HandleFunc("/api/download/apk", handleAPKDownload)
-	mux.HandleFunc("/api/apk/release", handleAPKDownload)
-	mux.HandleFunc("/api/apk/debug", handleAPKDownload)
 
 	// =========================================================================
 	// 3. TTS Speech Proxy with Server Memory Caching
@@ -2587,10 +2422,6 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if strings.HasSuffix(strings.ToLower(r.URL.Path), ".apk") {
-			serveAPKFileOrRedirect(w, r, filepath.Base(r.URL.Path))
-			return
-		}
 
 		rootFS := resolveRootFS()
 		if rootFS == nil {
@@ -2620,7 +2451,7 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 				if f, err := fsys.Open(cleanPath); err == nil {
 					info, stErr := f.Stat()
 					if stErr == nil && !info.IsDir() {
-						if cleanPath == "app-config.json" || cleanPath == "manifest.json" {
+						if cleanPath == "app-config.json" || cleanPath == "manifest.json" || cleanPath == "manifest.webmanifest" || cleanPath == "sw.js" || cleanPath == "registerSW.js" {
 							data, readErr := io.ReadAll(f)
 							_ = f.Close()
 							if readErr == nil {

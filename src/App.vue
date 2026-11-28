@@ -55,18 +55,8 @@
             <span>试玩</span>
           </button>
 
-          <!-- 4. 安卓APK下载按钮 -->
-          <a
-            :href="directApkDownloadUrl"
-            download="chess-game-release.apk"
-            @click="handleDirectDownloadApk($event)"
-            class="h-9 sm:h-9.5 px-3 sm:px-3.5 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-700 hover:from-emerald-700 hover:to-emerald-600 text-white font-serif font-bold text-xs flex items-center gap-1 shadow-sm transition-all active:scale-95 border border-emerald-500/50 cursor-pointer text-decoration-none select-none whitespace-nowrap"
-            :class="{ 'opacity-80 pointer-events-none': isDownloadingApk }"
-            title="点击直接下载最新 Android APK 安装包"
-          >
-            <span class="text-xs">{{ isDownloadingApk ? '⏳' : '📲' }}</span>
-            <span>{{ isDownloadingApk ? downloadProgressText : 'APK' }}</span>
-          </a>
+          <!-- 4. PWA 安装到桌面应用按钮 (替代旧APK直下，自动匹配当前域名与.env配置) -->
+          <PWAInstallButton />
 
           <!-- 5. 实时网络网速状态按钮 (普通玩家仅静默检测状态，管理员可打开配置) -->
           <button
@@ -92,8 +82,16 @@
           </button>
         </div>
 
-        <!-- 右侧：积分管理钱庄按钮 (保持固定在最右侧) -->
-        <div class="flex items-center shrink-0 pl-2">
+        <!-- 右侧：全屏切换 + 积分管理钱庄按钮 -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 pl-2">
+          <button
+            type="button"
+            @click="toggleFullscreen"
+            class="h-9 w-9 sm:h-9.5 sm:w-9.5 rounded-xl bg-[#EFE5D3] hover:bg-[#E5D7C2] border border-[#D8C7B0] flex items-center justify-center text-sm text-[#3C2C1E] shadow-sm transition-all active:scale-95 cursor-pointer shrink-0"
+            :title="isFullscreen ? '退出全屏模式' : '点击切换全屏沉浸模式'"
+          >
+            ⛶
+          </button>
           <button
             type="button"
             @click="openPointsModal"
@@ -410,7 +408,7 @@
             type="button"
             @click="toggleFullscreen"
             class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-black/60 border border-white/15 flex items-center justify-center text-xs text-white/90 active:scale-90 hover:text-white cursor-pointer shrink-0"
-            title="点击切换全屏沉浸对战模式"
+            :title="isFullscreen ? '退出全屏沉浸模式' : '点击切换全屏沉浸对战模式'"
           >
             ⛶
           </button>
@@ -711,9 +709,11 @@
       :waiting-players="currentWaitingRoomPlayers"
       :waiting-room-id="activeRoomId"
       :scene-waiting-stats="sceneWaitingStats"
+      :is-fullscreen="isFullscreen"
       @leave="returnToLobby"
       @select-scene="onSelectSceneFromChatroom"
       @start-game="onFullSeatGameStart"
+      @toggle-fullscreen="toggleFullscreen"
     />
 
     <!-- Modals -->
@@ -929,6 +929,15 @@
       </div>
     </Teleport>
 
+    <!-- PWA Offline Connectivity Indicator -->
+    <div
+      v-if="!browserOnline"
+      class="fixed bottom-3 left-3 z-[95] flex items-center gap-2 rounded-xl bg-amber-600/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg border border-amber-300/40 pointer-events-none select-none"
+    >
+      <span class="h-2 w-2 rounded-full bg-white animate-pulse"></span>
+      <span>离线模式 — 已启用本地缓存，支持单机试玩</span>
+    </div>
+
   </div>
 </template>
 
@@ -940,7 +949,9 @@ import TermuxDeploySection from './components/TermuxDeploySection.vue';
 import Game3DEffects from './components/effects/Game3DEffects.vue';
 import InsufficientCoinsModal from './components/InsufficientCoinsModal.vue';
 import ServerConfigModal from './components/ServerConfigModal.vue';
-import { getRemoteServerUrl, getWebSocketUrl, isNativeApkEnvironment, resolveApiUrl, setAuthToken } from './utils/networkConfig';
+import PWAInstallButton from './components/PWAInstallButton.vue';
+import { useOnlineStatus } from './composables/usePWAInstall';
+import { getRemoteServerUrl, getWebSocketUrl, resolveApiUrl, setAuthToken } from './utils/networkConfig';
 
 // 3 Canvas Games
 import YansanCanvas from './components/canvas/YansanCanvas.vue';
@@ -1362,108 +1373,7 @@ function openGameRules(gameId: string) {
   if (typeof soundFX.playTap === 'function') soundFX.playTap();
 }
 
-const isDownloadingApk = ref(false);
-const downloadProgressText = ref('准备下载...');
-const downloadTimestamp = ref(Date.now());
-
-const directApkDownloadUrl = computed(() => {
-  return resolveApiUrl(`/api/download/apk?variant=release&t=${downloadTimestamp.value}`);
-});
-
-async function handleDirectDownloadApk(event?: MouseEvent) {
-  soundFX.playCardPlace();
-
-  // 立即阻止 <a> 默认同步跳转，避免与下方 Fetch+Blob 流式下载并发触发两次下载
-  if (event) event.preventDefault();
-
-  // 如果已经在下载中，防止重复触发
-  if (isDownloadingApk.value) {
-    return;
-  }
-
-  // 检测是否处于微信内置浏览器环境（微信会拦截所有 APK 下载）
-  if (typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent)) {
-    triggerSpeechBubble('⚠️ 微信内置浏览器会拦截 APK 安装包下载，请在右上角选择【在浏览器中打开】即可直接极速下载！');
-    return;
-  }
-
-  isDownloadingApk.value = true;
-  downloadProgressText.value = '准备下载...';
-
-  // 1. 优先采用 Fetch + Blob 方案流式抓取并实时显示下载进度
-  // 这种方式在电脑端、手机端、WebView、Iframe 内均 100% 成功，完全免疫 Iframe 弹窗拦截与 302 跨域问题
-  try {
-    const downloadUrl = resolveApiUrl(`/api/download/apk?variant=release&t=${Date.now()}`);
-    const response = await fetch(downloadUrl, {
-      method: 'GET',
-      headers: { 'Accept': 'application/vnd.android.package-archive' },
-    });
-
-    if (response.ok) {
-      const contentLength = response.headers.get('content-length');
-      const total = contentLength ? parseInt(contentLength, 10) : 6394293;
-      let loaded = 0;
-
-      const reader = response.body?.getReader();
-      if (reader) {
-        const chunks: BlobPart[] = [];
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            chunks.push(new Uint8Array(value));
-            loaded += value.length;
-            if (total > 0) {
-              const pct = Math.min(99, Math.round((loaded / total) * 100));
-              downloadProgressText.value = `${pct}%`;
-            }
-          }
-        }
-
-        const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' });
-        const blobUrl = URL.createObjectURL(blob);
-
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = blobUrl;
-        a.download = 'chess-game-release.apk';
-        document.body.appendChild(a);
-        a.click();
-
-        downloadProgressText.value = '下载完成';
-        setTimeout(() => {
-          document.body.removeChild(a);
-          URL.revokeObjectURL(blobUrl);
-          isDownloadingApk.value = false;
-          downloadProgressText.value = '准备下载...';
-        }, 2000);
-        return;
-      }
-    }
-  } catch (e) {
-    console.warn('[APK Direct Download] Fetch 抓取降级，使用原生页面下载通道:', e);
-  }
-
-  // 2. 降级方案：隐藏 iframe 或同源直链下载 (不使用 target="_blank"，避免被弹窗拦截器或 Iframe 沙箱杀死)
-  downloadProgressText.value = '下载中...';
-  try {
-    let iframe = document.getElementById('apk-download-hidden-frame') as HTMLIFrameElement;
-    if (!iframe) {
-      iframe = document.createElement('iframe');
-      iframe.id = 'apk-download-hidden-frame';
-      iframe.style.display = 'none';
-      document.body.appendChild(iframe);
-    }
-    iframe.src = resolveApiUrl(`/api/download/apk?variant=release&t=${Date.now()}`);
-  } catch {
-    window.location.href = resolveApiUrl(`/api/download/apk?variant=release&t=${Date.now()}`);
-  }
-
-  setTimeout(() => {
-    isDownloadingApk.value = false;
-    downloadProgressText.value = '准备下载...';
-  }, 4000);
-}
+const browserOnline = useOnlineStatus();
 
 function handleServerUpdated(_newUrl: string) {
   connectWs();
@@ -2170,13 +2080,34 @@ function toggleRotation() {
   soundFX.playTap();
 }
 
+const isFullscreen = ref(
+  typeof document !== 'undefined' &&
+    Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement)
+);
+
+function syncFullscreenState() {
+  if (typeof document === 'undefined') return;
+  isFullscreen.value = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+}
+
 function toggleFullscreen() {
   soundFX.playTap();
   try {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+    const doc = document as any;
+    const root = document.documentElement as any;
+    const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
+    if (!activeEl) {
+      if (root.requestFullscreen) {
+        root.requestFullscreen().catch(() => {});
+      } else if (root.webkitRequestFullscreen) {
+        root.webkitRequestFullscreen();
+      }
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      if (doc.exitFullscreen) {
+        doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
     }
   } catch {}
 }
@@ -3924,10 +3855,6 @@ function onWindowFocusWake() {
   }
 }
 
-function onCapacitorResume() {
-  verifyConnectionOnWake('resume');
-}
-
 function onBrowserOnline() {
   isOnline.value = true;
   reconnectAttempts = 0;
@@ -4007,8 +3934,10 @@ onMounted(() => {
   connectWs(false);
   pingInterval = setInterval(sendPing, 5000);
   if (typeof document !== 'undefined') {
+    syncFullscreenState();
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenState);
     document.addEventListener('visibilitychange', onVisibilityChange);
-    document.addEventListener('resume', onCapacitorResume);
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('online', onBrowserOnline);
@@ -4085,8 +4014,9 @@ onBeforeUnmount(() => {
     activePlayingAudio = null;
   }
   if (typeof document !== 'undefined') {
+    document.removeEventListener('fullscreenchange', syncFullscreenState);
+    document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
     document.removeEventListener('visibilitychange', onVisibilityChange);
-    document.removeEventListener('resume', onCapacitorResume);
   }
   if (typeof window !== 'undefined') {
     window.removeEventListener('online', onBrowserOnline);

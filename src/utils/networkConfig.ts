@@ -1,7 +1,7 @@
 /**
- * Network configuration and connectivity engine for Web & Capacitor Native Mobile APK.
- * Ensures that when running inside Android Capacitor WebView (localhost / file: / capacitor:),
- * all API requests and WebSocket cleanly route to the server URL configured in the .env file.
+ * Network configuration and connectivity engine for PWA & Web client.
+ * Uses the active deployment domain (window.location.origin) by default so
+ * Termux/Linux servers with any .env domain connect automatically on first load.
  */
 
 export const DEFAULT_CLOUD_SERVER_URL = 'https://m.my66.cc.cd';
@@ -86,11 +86,12 @@ export function getServerPresets(): ServerPreset[] {
 
 export const SERVER_PRESETS: ServerPreset[] = getServerPresets();
 
-export function isNativeApkEnvironment(): boolean {
+export function isStandalonePwaEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
-  const isCapacitor = Boolean((window as any).Capacitor?.isNativePlatform?.());
-  const isFileOrCapProtocol = window.location.protocol === 'file:' || window.location.protocol === 'capacitor:';
-  return isCapacitor || isFileOrCapProtocol;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
 }
 
 export function getRemoteServerUrl(): string {
@@ -120,10 +121,6 @@ export function getRemoteServerUrl(): string {
     }
   } catch {}
 
-  // In native Android APK environment, route to target server URL configured in server_url.txt
-  if (isNativeApkEnvironment()) {
-    return builtinUrl;
-  }
   return window.location.origin;
 }
 
@@ -154,9 +151,13 @@ export function getWebSocketUrl(): string {
 }
 
 export function resolveApiUrl(url: string): string {
-  if (typeof url === 'string' && url.startsWith('/api/') && isNativeApkEnvironment()) {
-    const remote = getRemoteServerUrl();
-    return `${remote}${url}`;
+  if (typeof url === 'string' && url.startsWith('/api/')) {
+    try {
+      const custom = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY_SERVER_URL) : '';
+      if (custom && (custom.startsWith('http://') || custom.startsWith('https://'))) {
+        return `${custom.replace(/\/+$/, '')}${url}`;
+      }
+    } catch {}
   }
   return url;
 }
@@ -223,7 +224,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return rawFetch(resolved, injectAuthHeader(resolved, init));
 }
 
-// Global transparent fetch patch for native APK environment & Bearer session auth
+// Global transparent fetch patch for custom server override & Bearer session auth
 if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   try {
     if (!(window as any)._originalFetch) {
@@ -231,12 +232,9 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
     }
     const originalFetch = (window as any)._originalFetch;
     window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
-      const nextInit = injectAuthHeader(input, init);
-      if (typeof input === 'string' && input.startsWith('/api/') && isNativeApkEnvironment()) {
-        const remote = getRemoteServerUrl();
-        return originalFetch(`${remote}${input}`, nextInit);
-      }
-      return originalFetch(input, nextInit);
+      const resolved = typeof input === 'string' ? resolveApiUrl(input) : input;
+      const nextInit = injectAuthHeader(resolved, init);
+      return originalFetch(resolved, nextInit);
     };
   } catch {}
 }

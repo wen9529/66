@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -17,27 +16,6 @@ import (
 var embeddedDistFS embed.FS
 
 const defaultPort = "8080"
-
-func cleanupCorruptLocalAPKs() {
-	candidates := []string{
-		"dist/chess-game-release.apk",
-		"dist/chess-game-debug.apk",
-		"dist/app-latest.apk",
-		"public/chess-game-release.apk",
-		"public/chess-game-debug.apk",
-		"apk/chess-game-release.apk",
-		"apk/chess-game-debug.apk",
-		"apk/app-latest.apk",
-	}
-	for _, p := range candidates {
-		info, err := os.Stat(p)
-		if err == nil && !info.IsDir() && info.Size() < 4200000 {
-			if rmErr := os.Remove(p); rmErr == nil {
-				log.Printf("[APK Cleanup] Removed incomplete APK (< 4.2MB): %s (%d bytes)", filepath.Clean(p), info.Size())
-			}
-		}
-	}
-}
 
 func main() {
 	sm := newStorageManager()
@@ -48,8 +26,6 @@ func main() {
 	if port == "" {
 		port = defaultPort
 	}
-
-	cleanupCorruptLocalAPKs()
 
 	bm := newBookingManager(sm)
 	predealt4, predealt8 := bm.InitInventory()

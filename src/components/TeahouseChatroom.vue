@@ -108,6 +108,16 @@
           ></span>
           <span class="font-bold">{{ props.wsConnected ? '🟢 牌楼连线' : '🟡 重连中...' }}</span>
         </div>
+
+        <!-- Fullscreen Toggle Button -->
+        <button
+          type="button"
+          @click="emit('toggle-fullscreen')"
+          class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EFE5D3] hover:bg-[#E5D7C2] border border-[#D8C7B0] flex items-center justify-center text-sm text-[#3C2C1E] shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+          :title="props.isFullscreen ? '退出全屏模式' : '点击切换全屏沉浸模式'"
+        >
+          ⛶
+        </button>
       </div>
     </header>
 
@@ -777,12 +787,14 @@ const props = defineProps<{
   waitingPlayers?: ScenePlayer[];
   waitingRoomId?: string;
   sceneWaitingStats?: Record<string, any>;
+  isFullscreen?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'leave'): void;
   (e: 'select-scene', gameType: string, sceneMode: string): void;
   (e: 'start-game', players: ScenePlayer[], roomId?: string, deal?: any): void;
+  (e: 'toggle-fullscreen'): void;
 }>();
 
 // UI States

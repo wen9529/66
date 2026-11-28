@@ -57,6 +57,11 @@ if [ "$MODE" = "--prebuilt" ] || [ "$MODE" = "--all" ]; then
   cp -a dist/assets "$PREBUILT_TMP/dist/"
   [ -f dist/app-config.json ] && cp -a dist/app-config.json "$PREBUILT_TMP/dist/"
   [ -f dist/manifest.json ] && cp -a dist/manifest.json "$PREBUILT_TMP/dist/"
+  [ -f dist/manifest.webmanifest ] && cp -a dist/manifest.webmanifest "$PREBUILT_TMP/dist/"
+  [ -f dist/sw.js ] && cp -a dist/sw.js "$PREBUILT_TMP/dist/"
+  [ -f dist/registerSW.js ] && cp -a dist/registerSW.js "$PREBUILT_TMP/dist/"
+  cp -a dist/workbox-*.js "$PREBUILT_TMP/dist/" 2>/dev/null || true
+  cp -a dist/pwa-*.png dist/apple-touch-icon.png dist/pwa-icon.svg "$PREBUILT_TMP/dist/" 2>/dev/null || true
   [ -f dist/.frontend-hash ] && cp -a dist/.frontend-hash "$PREBUILT_TMP/dist/"
   [ -f dist/.git-sha ] && cp -a dist/.git-sha "$PREBUILT_TMP/dist/"
   tar -C "$PREBUILT_TMP" -czf prebuilt/dist-core.tar.gz dist

@@ -94,14 +94,6 @@
                   >
                     build_single_binary.sh (单二进制打包)
                   </button>
-                  <button
-                    type="button"
-                    @click="activeTab = 'apk'"
-                    :class="activeTab === 'apk' ? 'bg-amber-600 text-white' : 'text-[#B8A99A] hover:text-white'"
-                    class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0"
-                  >
-                    build-apk.yml (APK自动打包)
-                  </button>
                 </div>
 
                 <div class="flex items-center gap-2">
@@ -280,14 +272,6 @@
             >
               build_single_binary.sh (单二进制打包)
             </button>
-            <button
-              type="button"
-              @click="activeTab = 'apk'"
-              :class="activeTab === 'apk' ? 'bg-amber-600 text-white' : 'text-[#B8A99A] hover:text-white'"
-              class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0"
-            >
-              build-apk.yml (APK自动打包)
-            </button>
           </div>
 
           <div class="flex items-center gap-2">
@@ -391,7 +375,7 @@ defineEmits<{
   (e: 'close'): void;
 }>();
 
-const activeTab = ref<'native' | 'linux' | 'goserver' | 'buildgo' | 'apk'>('native');
+const activeTab = ref<'native' | 'linux' | 'goserver' | 'buildgo'>('native');
 const copied = ref(false);
 const cmdCopied = ref(false);
 
@@ -523,44 +507,15 @@ func main() {
 \t_ = sm.FlushSync()
 \tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 \tdefer cancel()
-\t_ = server.Shutdown(ctx)
+\t	_ = server.Shutdown(ctx)
 }
-`;
-
-const apkWorkflow = `name: Build and Package Android APK
-
-on:
-  push:
-    branches: [ main, master ]
-    paths-ignore: [ '**.md' ]
-  workflow_dispatch:
-
-jobs:
-  build-apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-          cache: 'gradle'
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
-      - run: npx cap sync android
-      - run: cd android && ./gradlew :app:assembleRelease :app:assembleDebug --no-daemon
 `;
 
 const currentCode = computed(() => {
   if (activeTab.value === 'native') return nativeTermuxScript;
   if (activeTab.value === 'linux') return linuxDeployScript;
   if (activeTab.value === 'goserver') return goServerSource;
-  if (activeTab.value === 'buildgo') return goBuildSingleScript;
-  return apkWorkflow;
+  return goBuildSingleScript;
 });
 
 function copyCode() {
@@ -581,7 +536,6 @@ function downloadCode() {
   else if (activeTab.value === 'linux') filename = 'deploy_linux.sh';
   else if (activeTab.value === 'goserver') filename = 'main.go';
   else if (activeTab.value === 'buildgo') filename = 'build_single_binary.sh';
-  else if (activeTab.value === 'apk') filename = 'build-apk.yml';
   const blob = new Blob([currentCode.value], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
