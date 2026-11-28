@@ -135,6 +135,10 @@ export default defineConfig(() => {
   const resolvedUrl = getResolvedEnvUrl();
   const goServerProxyTarget = process.env.GO_SERVER_URL || 'http://127.0.0.1:3001';
   const goProxyGuard = createGoProxyGuard(goServerProxyTarget);
+  const isAndroidOrTermux =
+    process.platform === 'android' ||
+    Boolean(process.env.TERMUX_VERSION) ||
+    (process.env.PREFIX || '').includes('com.termux');
   return {
     define: {
       __APP_ENV_URL__: JSON.stringify(resolvedUrl),
@@ -185,6 +189,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          mode: isAndroidOrTermux ? 'development' : 'production',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/ws$/],

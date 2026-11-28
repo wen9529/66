@@ -167,7 +167,9 @@ stop_existing_server() {
       [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
     fi
   fi
-  command -v fuser >/dev/null 2>&1 && { fuser -k "${port}/tcp" 2>/dev/null || true; }
+  if [ -z "${PREFIX:-}" ] || [[ "$PREFIX" != *"com.termux"* ]]; then
+    command -v fuser >/dev/null 2>&1 && { fuser -k "${port}/tcp" 2>/dev/null || true; }
+  fi
   command -v pkill >/dev/null 2>&1 && { pkill -f 'mingju-single-app' 2>/dev/null || true; }
   command -v killall >/dev/null 2>&1 && { killall mingju-single-app 2>/dev/null || true; }
   kill_matching_procs 'mingju-single-app'
@@ -303,7 +305,8 @@ if [ "$NEED_DIST_CHECK" = true ]; then
       echo -e "${GREEN}  -> 本地 Vite 构建成功，已覆盖旧 dist/！${NC}"
       DIST_UPDATED=true
     else
-      echo -e "${RED}  -> [警告] npm 编译失败或因移动端架构受限，回退检查远端/内置预编译包...${NC}"
+      rm -rf dist
+      echo -e "${RED}  -> [警告] npm 编译失败或因移动端架构受限，已清理半成品 dist/ 并回退检查远端/内置预编译包...${NC}"
     fi
   fi
 
@@ -406,8 +409,9 @@ cp -r dist/. go-server/dist/
 CURRENT_GO_HASH=$(compute_go_hash)
 SAVED_GO_HASH=""
 [ -f "go-server/.go-build-hash" ] && SAVED_GO_HASH=$(cat "go-server/.go-build-hash" 2>/dev/null || true)
+EXPECTED_BUNDLE=$(grep -oE 'index-[A-Za-z0-9_-]+\.js' dist/index.html 2>/dev/null | head -n 1 || echo "")
 
-if [ "$FORCE_BUILD" = true ] || [ ! -x "go-server/mingju-single-app" ] || [ -z "$SAVED_GO_HASH" ] || [ "$CURRENT_GO_HASH" != "$SAVED_GO_HASH" ]; then
+if [ "$FORCE_BUILD" = true ] || [ ! -x "go-server/mingju-single-app" ] || [ -z "$SAVED_GO_HASH" ] || [ "$CURRENT_GO_HASH" != "$SAVED_GO_HASH" ] || { [ -n "$EXPECTED_BUNDLE" ] && ! grep -qF "$EXPECTED_BUNDLE" go-server/mingju-single-app 2>/dev/null; }; then
   echo -e "${AMBER}  -> 正在编译纯 Go 单二进制 (go-server/mingju-single-app)...${NC}"
   (
     cd go-server
@@ -417,7 +421,7 @@ if [ "$FORCE_BUILD" = true ] || [ ! -x "go-server/mingju-single-app" ] || [ -z "
   printf '%s' "$CURRENT_GO_HASH" > go-server/.go-build-hash
   echo -e "${GREEN}  -> 编译完成: go-server/mingju-single-app ($(du -h go-server/mingju-single-app | awk '{print $1}'))${NC}"
 else
-  echo -e "${GREEN}  -> Go 源码与嵌入资源无变化，复用现有 go-server/mingju-single-app${NC}"
+  echo -e "${GREEN}  -> Go 源码与嵌入资源 (${EXPECTED_BUNDLE:-ok}) 无变化，复用现有 go-server/mingju-single-app${NC}"
 fi
 
 # 5. 初始化 Termux 根目录 ~/.env 与 data 目录

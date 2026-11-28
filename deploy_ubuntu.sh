@@ -236,18 +236,25 @@ if [ "$NEED_DIST_CHECK" = true ]; then
   fi
 
   if [ "$DIST_UPDATED" = false ] && [ "$UPDATE_DIST" = false ] && command -v npm >/dev/null 2>&1; then
+    set +e
     PKG_HASH=$({ [ -f "package.json" ] && calc_text_hash < package.json; [ -f "package-lock.json" ] && calc_text_hash < package-lock.json; } | calc_text_hash)
     SAVED_PKG_HASH=""
     [ -f "node_modules/.pkg-hash" ] && SAVED_PKG_HASH=$(cat "node_modules/.pkg-hash" 2>/dev/null || true)
     if [ ! -d "node_modules" ] || [ "$PKG_HASH" != "$SAVED_PKG_HASH" ]; then
       npm install --no-audit --no-fund
-      [ -d "node_modules" ] && printf '%s' "$PKG_HASH" > node_modules/.pkg-hash
+      [ $? -eq 0 ] && [ -d "node_modules" ] && printf '%s' "$PKG_HASH" > node_modules/.pkg-hash
     fi
     rm -rf dist && npx vite build
-    rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
-    mkdir -p dist
-    printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
-    DIST_UPDATED=true
+    BUILD_RES=$?
+    set -e
+    if [ $BUILD_RES -eq 0 ] && [ -f "dist/index.html" ]; then
+      rm -rf dist/assets/aistudio dist/*.apk dist/.prebuilt-hash dist/.release-etag
+      printf '%s' "$CURRENT_FRONTEND_HASH" > dist/.frontend-hash
+      DIST_UPDATED=true
+    else
+      rm -rf dist
+      echo -e "${RED}  -> [警告] npm 编译失败，已清理半成品 dist/ 并回退检查远端/内置预编译包...${NC}"
+    fi
   fi
 
   if [ "$DIST_UPDATED" = false ]; then
@@ -330,14 +337,15 @@ cp -r dist/. go-server/dist/
 CURRENT_GO_HASH=$(compute_go_hash)
 SAVED_GO_HASH=""
 [ -f "go-server/.go-build-hash" ] && SAVED_GO_HASH=$(cat "go-server/.go-build-hash" 2>/dev/null || true)
+EXPECTED_BUNDLE=$(grep -oE 'index-[A-Za-z0-9_-]+\.js' dist/index.html 2>/dev/null | head -n 1 || echo "")
 
-if [ "$FORCE_BUILD" = true ] || [ ! -x "go-server/mingju-single-app" ] || [ -z "$SAVED_GO_HASH" ] || [ "$CURRENT_GO_HASH" != "$SAVED_GO_HASH" ]; then
+if [ "$FORCE_BUILD" = true ] || [ ! -x "go-server/mingju-single-app" ] || [ -z "$SAVED_GO_HASH" ] || [ "$CURRENT_GO_HASH" != "$SAVED_GO_HASH" ] || { [ -n "$EXPECTED_BUNDLE" ] && ! grep -qF "$EXPECTED_BUNDLE" go-server/mingju-single-app 2>/dev/null; }; then
   echo -e "${AMBER}  -> 正在编译纯 Go 单二进制 (go-server/mingju-single-app)...${NC}"
   (cd go-server && CGO_ENABLED=0 go build -ldflags="-s -w" -o mingju-single-app .)
   chmod +x go-server/mingju-single-app
   printf '%s' "$CURRENT_GO_HASH" > go-server/.go-build-hash
 else
-  echo -e "${GREEN}  -> 复用现有 go-server/mingju-single-app${NC}"
+  echo -e "${GREEN}  -> 复用现有 go-server/mingju-single-app (${EXPECTED_BUNDLE:-ok})${NC}"
 fi
 
 echo -e "\n${CYAN}[4/5] 检查环境变量 (.env) 与数据目录...${NC}"
