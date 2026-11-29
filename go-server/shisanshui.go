@@ -587,176 +587,560 @@ func is3CardFlush(cards []Card) bool {
 	return len(cards) == 3 && cards[0].Suit == cards[1].Suit && cards[1].Suit == cards[2].Suit
 }
 
-func checkThreeFlushesLayout(cards []Card) (bool, *SSSLayout) {
+func checkThreeFlushesWithSF(cards []Card) (bool, int, *SSSLayout) {
 	bySuit := map[string][]Card{"♠": {}, "♥": {}, "♣": {}, "♦": {}}
 	for _, c := range cards {
 		bySuit[c.Suit] = append(bySuit[c.Suit], c)
 	}
 	suits := []string{"♠", "♥", "♣", "♦"}
-	// Valid distributions summing to (5,5,3)
-	var list5 [][]Card
-	var list3 [][]Card
 	for _, s := range suits {
-		l := sortSSSCardsDesc(bySuit[s])
-		if len(l) == 0 {
-			continue
+		bySuit[s] = sortSSSCardsDesc(bySuit[s])
+	}
+
+	bestSF := -1
+	var bestTailScore, bestMidScore, bestHeadScore int64
+	var bestLayout *SSSLayout
+
+	consider := func(head, c1, c2 []Card) {
+		e1 := evaluate5CardTier(c1)
+		e2 := evaluate5CardTier(c2)
+		mid, tail := c1, c2
+		midEval, tailEval := e1, e2
+		if e1.ScoreRank > e2.ScoreRank {
+			tail, mid = c1, c2
+			tailEval, midEval = e1, e2
 		}
-		if len(l) == 3 {
-			list3 = append(list3, l)
-		} else if len(l) == 5 {
-			list5 = append(list5, l)
-		} else if len(l) == 8 {
-			// Split 5+3
-			list5 = append(list5, l[:5])
-			list3 = append(list3, l[5:8])
-		} else if len(l) == 10 {
-			list5 = append(list5, l[:5], l[5:10])
-		} else if len(l) == 13 {
-			head, mid, tail := l[10:13], l[5:10], l[0:5]
-			if !isFoulHand(head, mid, tail) {
-				return true, &SSSLayout{Head: head, Mid: mid, Tail: tail}
+		if isFoulHand(head, mid, tail) {
+			return
+		}
+		headEval := evaluate3CardTier(head)
+		sfCount := 0
+		if tailEval.Type == "straight_flush" {
+			sfCount++
+		}
+		if midEval.Type == "straight_flush" {
+			sfCount++
+		}
+		if bestLayout == nil ||
+			sfCount > bestSF ||
+			(sfCount == bestSF && tailEval.ScoreRank > bestTailScore) ||
+			(sfCount == bestSF && tailEval.ScoreRank == bestTailScore && midEval.ScoreRank > bestMidScore) ||
+			(sfCount == bestSF && tailEval.ScoreRank == bestTailScore && midEval.ScoreRank == bestMidScore && headEval.ScoreRank > bestHeadScore) {
+			bestSF = sfCount
+			bestTailScore = tailEval.ScoreRank
+			bestMidScore = midEval.ScoreRank
+			bestHeadScore = headEval.ScoreRank
+			bestLayout = &SSSLayout{
+				Head: append([]Card{}, head...),
+				Mid:  append([]Card{}, mid...),
+				Tail: append([]Card{}, tail...),
 			}
-			return false, nil
-		} else {
-			return false, nil
 		}
 	}
-	if len(list5) == 2 && len(list3) == 1 {
-		head, mid, tail := list3[0], list5[0], list5[1]
-		if evaluate5CardTier(mid).ScoreRank > evaluate5CardTier(tail).ScoreRank {
-			mid, tail = tail, mid
-		}
-		if !isFoulHand(head, mid, tail) {
-			return true, &SSSLayout{Head: head, Mid: mid, Tail: tail}
+
+	// 1. 三个不同花色分别 5, 5, 3
+	for i := 0; i < len(suits); i++ {
+		for j := i + 1; j < len(suits); j++ {
+			for k := 0; k < len(suits); k++ {
+				if k == i || k == j {
+					continue
+				}
+				if len(bySuit[suits[i]]) == 5 && len(bySuit[suits[j]]) == 5 && len(bySuit[suits[k]]) == 3 {
+					consider(bySuit[suits[k]], bySuit[suits[i]], bySuit[suits[j]])
+				}
+			}
 		}
 	}
-	return false, nil
+
+	// 2. 两个花色：10 + 3 或 8 + 5
+	for _, s1 := range suits {
+		for _, s2 := range suits {
+			if s1 == s2 {
+				continue
+			}
+			if len(bySuit[s1]) == 10 && len(bySuit[s2]) == 3 {
+				pool := bySuit[s1]
+				head := bySuit[s2]
+				for b := 1; b < 7; b++ {
+					for c := b + 1; c < 8; c++ {
+						for d := c + 1; d < 9; d++ {
+							for e := d + 1; e < 10; e++ {
+								pick := map[int]bool{0: true, b: true, c: true, d: true, e: true}
+								var c1, c2 []Card
+								for idx := 0; idx < 10; idx++ {
+									if pick[idx] {
+										c1 = append(c1, pool[idx])
+									} else {
+										c2 = append(c2, pool[idx])
+									}
+								}
+								consider(head, c1, c2)
+							}
+						}
+					}
+				}
+			}
+			if len(bySuit[s1]) == 8 && len(bySuit[s2]) == 5 {
+				pool := bySuit[s1]
+				c2 := bySuit[s2]
+				for _, idxs := range sssCombos8_5 {
+					pick := map[int]bool{idxs[0]: true, idxs[1]: true, idxs[2]: true, idxs[3]: true, idxs[4]: true}
+					var c1, head []Card
+					for idx := 0; idx < 8; idx++ {
+						if pick[idx] {
+							c1 = append(c1, pool[idx])
+						} else {
+							head = append(head, pool[idx])
+						}
+					}
+					consider(head, c1, c2)
+				}
+			}
+		}
+	}
+
+	// 3. 单一花色 13张
+	for _, s := range suits {
+		if len(bySuit[s]) == 13 {
+			pool := bySuit[s]
+			type subItem struct {
+				cards []Card
+				eval  SSSEvaluatedTier
+			}
+			subMap := make(map[int]subItem, len(sssCombos13_5))
+			for _, idxs := range sssCombos13_5 {
+				mask := (1 << idxs[0]) | (1 << idxs[1]) | (1 << idxs[2]) | (1 << idxs[3]) | (1 << idxs[4])
+				c5 := []Card{pool[idxs[0]], pool[idxs[1]], pool[idxs[2]], pool[idxs[3]], pool[idxs[4]]}
+				subMap[mask] = subItem{cards: c5, eval: evaluate5CardTier(c5)}
+			}
+			for _, tIdxs := range sssCombos13_5 {
+				tMask := (1 << tIdxs[0]) | (1 << tIdxs[1]) | (1 << tIdxs[2]) | (1 << tIdxs[3]) | (1 << tIdxs[4])
+				tItem := subMap[tMask]
+				var remIdxs [8]int
+				ri := 0
+				for i := 0; i < 13; i++ {
+					if tMask&(1<<i) == 0 {
+						remIdxs[ri] = i
+						ri++
+					}
+				}
+				for _, mRel := range sssCombos8_5 {
+					mMask := (1 << remIdxs[mRel[0]]) | (1 << remIdxs[mRel[1]]) | (1 << remIdxs[mRel[2]]) | (1 << remIdxs[mRel[3]]) | (1 << remIdxs[mRel[4]])
+					mItem := subMap[mMask]
+					if mItem.eval.ScoreRank > tItem.eval.ScoreRank {
+						continue
+					}
+					mSet := map[int]bool{mRel[0]: true, mRel[1]: true, mRel[2]: true, mRel[3]: true, mRel[4]: true}
+					head := make([]Card, 0, 3)
+					for k := 0; k < 8; k++ {
+						if !mSet[k] {
+							head = append(head, pool[remIdxs[k]])
+						}
+					}
+					if isFoulHand(head, mItem.cards, tItem.cards) {
+						continue
+					}
+					headEval := evaluate3CardTier(head)
+					sfCount := 0
+					if tItem.eval.Type == "straight_flush" {
+						sfCount++
+					}
+					if mItem.eval.Type == "straight_flush" {
+						sfCount++
+					}
+					if bestLayout == nil ||
+						sfCount > bestSF ||
+						(sfCount == bestSF && tItem.eval.ScoreRank > bestTailScore) ||
+						(sfCount == bestSF && tItem.eval.ScoreRank == bestTailScore && mItem.eval.ScoreRank > bestMidScore) ||
+						(sfCount == bestSF && tItem.eval.ScoreRank == bestTailScore && mItem.eval.ScoreRank == bestMidScore && headEval.ScoreRank > bestHeadScore) {
+						bestSF = sfCount
+						bestTailScore = tItem.eval.ScoreRank
+						bestMidScore = mItem.eval.ScoreRank
+						bestHeadScore = headEval.ScoreRank
+						bestLayout = &SSSLayout{
+							Head: append([]Card{}, head...),
+							Mid:  append([]Card{}, mItem.cards...),
+							Tail: append([]Card{}, tItem.cards...),
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if bestLayout != nil {
+		return true, bestSF, bestLayout
+	}
+	return false, 0, nil
+}
+
+func checkThreeFlushesLayout(cards []Card) (bool, *SSSLayout) {
+	ok, _, lay := checkThreeFlushesWithSF(cards)
+	return ok, lay
 }
 
 func extract5StraightCards(pool []Card) [][]Card {
 	var res [][]Card
+	seen := map[string]bool{}
+	addCandidate := func(five []Card) {
+		ids := make([]string, len(five))
+		for i, c := range five {
+			ids[i] = c.ID
+		}
+		sort.Strings(ids)
+		key := ids[0] + "|" + ids[1] + "|" + ids[2] + "|" + ids[3] + "|" + ids[4]
+		if !seen[key] {
+			seen[key] = true
+			res = append(res, five)
+		}
+	}
+
 	byRank := map[int][]Card{}
 	for _, c := range pool {
 		byRank[c.Rank] = append(byRank[c.Rank], c)
 	}
-	for start := 2; start <= 10; start++ {
-		ok := true
-		var five []Card
-		for k := 0; k < 5; k++ {
-			if len(byRank[start+k]) == 0 {
-				ok = false
-				break
-			}
-			five = append(five, byRank[start+k][0])
+
+	windows := make([][5]int, 0, 10)
+	for start := 10; start >= 2; start-- {
+		windows = append(windows, [5]int{start + 4, start + 3, start + 2, start + 1, start})
+	}
+	windows = append(windows, [5]int{14, 5, 4, 3, 2})
+
+	suits := []string{"♠", "♥", "♣", "♦"}
+	// 1. 优先提取所有同花顺候选 (避免低花色同花顺被高花色混色顺子截胡)
+	for _, w := range windows {
+		if len(byRank[w[0]]) == 0 || len(byRank[w[1]]) == 0 || len(byRank[w[2]]) == 0 || len(byRank[w[3]]) == 0 || len(byRank[w[4]]) == 0 {
+			continue
 		}
-		if ok {
-			res = append(res, five)
+		for _, sym := range suits {
+			var sf []Card
+			for _, rk := range w {
+				found := false
+				for _, c := range byRank[rk] {
+					if c.Suit == sym {
+						sf = append(sf, c)
+						found = true
+						break
+					}
+				}
+				if !found {
+					sf = nil
+					break
+				}
+			}
+			if len(sf) == 5 {
+				addCandidate(sf)
+			}
 		}
 	}
-	if len(byRank[14]) > 0 && len(byRank[2]) > 0 && len(byRank[3]) > 0 && len(byRank[4]) > 0 && len(byRank[5]) > 0 {
-		res = append(res, []Card{byRank[14][0], byRank[5][0], byRank[4][0], byRank[3][0], byRank[2][0]})
+
+	// 2. 提取常规顺子候选
+	for _, w := range windows {
+		if len(byRank[w[0]]) > 0 && len(byRank[w[1]]) > 0 && len(byRank[w[2]]) > 0 && len(byRank[w[3]]) > 0 && len(byRank[w[4]]) > 0 {
+			addCandidate([]Card{byRank[w[0]][0], byRank[w[1]][0], byRank[w[2]][0], byRank[w[3]][0], byRank[w[4]][0]})
+		}
 	}
 	return res
 }
 
-func checkThreeStraightsLayout(cards []Card) (bool, *SSSLayout) {
-	firstList := extract5StraightCards(cards)
+func checkThreeStraightsWithSF(cards []Card) (bool, int, *SSSLayout) {
+	sorted := sortSSSCardsDesc(cards)
+	bestSF := -1
+	var bestTailScore, bestMidScore, bestHeadScore int64
+	var bestLayout *SSSLayout
+
+	firstList := extract5StraightCards(sorted)
 	for _, s1 := range firstList {
-		rem1 := removeCardsFromHand(cards, s1)
+		rem1 := removeCardsFromHand(sorted, s1)
 		secondList := extract5StraightCards(rem1)
 		for _, s2 := range secondList {
 			rem2 := removeCardsFromHand(rem1, s2)
 			if len(rem2) == 3 && is3CardStraight(rem2) {
+				e1 := evaluate5CardTier(s1)
+				e2 := evaluate5CardTier(s2)
 				mid, tail := s1, s2
-				if evaluate5CardTier(mid).ScoreRank > evaluate5CardTier(tail).ScoreRank {
-					mid, tail = tail, mid
+				midEval, tailEval := e1, e2
+				if e1.ScoreRank > e2.ScoreRank {
+					tail, mid = s1, s2
+					tailEval, midEval = e1, e2
 				}
 				if !isFoulHand(rem2, mid, tail) {
-					return true, &SSSLayout{Head: rem2, Mid: mid, Tail: tail}
+					headEval := evaluate3CardTier(rem2)
+					sfCount := 0
+					if tailEval.Type == "straight_flush" {
+						sfCount++
+					}
+					if midEval.Type == "straight_flush" {
+						sfCount++
+					}
+					if bestLayout == nil ||
+						sfCount > bestSF ||
+						(sfCount == bestSF && tailEval.ScoreRank > bestTailScore) ||
+						(sfCount == bestSF && tailEval.ScoreRank == bestTailScore && midEval.ScoreRank > bestMidScore) ||
+						(sfCount == bestSF && tailEval.ScoreRank == bestTailScore && midEval.ScoreRank == bestMidScore && headEval.ScoreRank > bestHeadScore) {
+						bestSF = sfCount
+						bestTailScore = tailEval.ScoreRank
+						bestMidScore = midEval.ScoreRank
+						bestHeadScore = headEval.ScoreRank
+						bestLayout = &SSSLayout{
+							Head: append([]Card{}, rem2...),
+							Mid:  append([]Card{}, mid...),
+							Tail: append([]Card{}, tail...),
+						}
+					}
 				}
 			}
 		}
 	}
-	return false, nil
+	if bestLayout != nil {
+		return true, bestSF, bestLayout
+	}
+	return false, 0, nil
+}
+
+func checkThreeStraightsLayout(cards []Card) (bool, *SSSLayout) {
+	ok, _, lay := checkThreeStraightsWithSF(cards)
+	return ok, lay
 }
 
 func checkThreeStraightFlushesLayout(cards []Card) (bool, *SSSLayout) {
-	bySuit := map[string][]Card{"♠": {}, "♥": {}, "♣": {}, "♦": {}}
-	for _, c := range cards {
-		bySuit[c.Suit] = append(bySuit[c.Suit], c)
-	}
-	type sf5 struct {
-		cards []Card
-		ids   map[string]bool
-	}
-	var sfList []sf5
-	for _, sym := range []string{"♠", "♥", "♣", "♦"} {
-		list := bySuit[sym]
-		if len(list) < 5 {
-			continue
+	findSF5 := func(pool []Card) [][]Card {
+		var res [][]Card
+		bySuit := map[string][]Card{"♠": {}, "♥": {}, "♣": {}, "♦": {}}
+		for _, c := range pool {
+			bySuit[c.Suit] = append(bySuit[c.Suit], c)
 		}
-		rankMap := map[int][]Card{}
-		for _, c := range list {
-			rankMap[c.Rank] = append(rankMap[c.Rank], c)
-		}
-		for start := 2; start <= 10; start++ {
-			if len(rankMap[start]) > 0 && len(rankMap[start+1]) > 0 && len(rankMap[start+2]) > 0 && len(rankMap[start+3]) > 0 && len(rankMap[start+4]) > 0 {
-				five := []Card{rankMap[start][0], rankMap[start+1][0], rankMap[start+2][0], rankMap[start+3][0], rankMap[start+4][0]}
-				ids := map[string]bool{}
-				for _, f := range five {
-					ids[f.ID] = true
-				}
-				sfList = append(sfList, sf5{cards: five, ids: ids})
-			}
-		}
-		if len(rankMap[14]) > 0 && len(rankMap[2]) > 0 && len(rankMap[3]) > 0 && len(rankMap[4]) > 0 && len(rankMap[5]) > 0 {
-			five := []Card{rankMap[14][0], rankMap[5][0], rankMap[4][0], rankMap[3][0], rankMap[2][0]}
-			ids := map[string]bool{}
-			for _, f := range five {
-				ids[f.ID] = true
-			}
-			sfList = append(sfList, sf5{cards: five, ids: ids})
-		}
-	}
-	for i := 0; i < len(sfList); i++ {
-		s1 := sfList[i]
-		for j := i + 1; j < len(sfList); j++ {
-			s2 := sfList[j]
-			overlap := false
-			for id := range s1.ids {
-				if s2.ids[id] {
-					overlap = true
-					break
-				}
-			}
-			if overlap {
+		for _, sym := range []string{"♠", "♥", "♣", "♦"} {
+			list := bySuit[sym]
+			if len(list) < 5 {
 				continue
 			}
-			var rem []Card
-			for _, c := range cards {
-				if !s1.ids[c.ID] && !s2.ids[c.ID] {
-					rem = append(rem, c)
+			rankMap := map[int][]Card{}
+			for _, c := range list {
+				rankMap[c.Rank] = append(rankMap[c.Rank], c)
+			}
+			for start := 10; start >= 2; start-- {
+				if len(rankMap[start]) > 0 && len(rankMap[start+1]) > 0 && len(rankMap[start+2]) > 0 && len(rankMap[start+3]) > 0 && len(rankMap[start+4]) > 0 {
+					res = append(res, []Card{rankMap[start+4][0], rankMap[start+3][0], rankMap[start+2][0], rankMap[start+1][0], rankMap[start][0]})
 				}
 			}
+			if len(rankMap[14]) > 0 && len(rankMap[5]) > 0 && len(rankMap[4]) > 0 && len(rankMap[3]) > 0 && len(rankMap[2]) > 0 {
+				res = append(res, []Card{rankMap[14][0], rankMap[5][0], rankMap[4][0], rankMap[3][0], rankMap[2][0]})
+			}
+		}
+		return res
+	}
+
+	var bestLayout *SSSLayout
+	var bestTailScore, bestMidScore, bestHeadScore int64
+	s1List := findSF5(cards)
+	for _, s1 := range s1List {
+		rem1 := removeCardsFromHand(cards, s1)
+		s2List := findSF5(rem1)
+		for _, s2 := range s2List {
+			rem := removeCardsFromHand(rem1, s2)
 			if len(rem) == 3 && is3CardFlush(rem) && is3CardStraight(rem) {
-				e1 := evaluate5CardTier(s1.cards)
-				e2 := evaluate5CardTier(s2.cards)
-				tail, mid := s1.cards, s2.cards
+				e1 := evaluate5CardTier(s1)
+				e2 := evaluate5CardTier(s2)
+				tail, mid := s1, s2
+				tailEval, midEval := e1, e2
 				if e2.ScoreRank > e1.ScoreRank {
-					tail, mid = s2.cards, s1.cards
+					tail, mid = s2, s1
+					tailEval, midEval = e2, e1
 				}
 				if !isFoulHand(rem, mid, tail) {
-					return true, &SSSLayout{Head: rem, Mid: mid, Tail: tail}
+					headEval := evaluate3CardTier(rem)
+					if bestLayout == nil ||
+						tailEval.ScoreRank > bestTailScore ||
+						(tailEval.ScoreRank == bestTailScore && midEval.ScoreRank > bestMidScore) ||
+						(tailEval.ScoreRank == bestTailScore && midEval.ScoreRank == bestMidScore && headEval.ScoreRank > bestHeadScore) {
+						bestTailScore = tailEval.ScoreRank
+						bestMidScore = midEval.ScoreRank
+						bestHeadScore = headEval.ScoreRank
+						bestLayout = &SSSLayout{
+							Head: append([]Card{}, rem...),
+							Mid:  append([]Card{}, mid...),
+							Tail: append([]Card{}, tail...),
+						}
+					}
 				}
 			}
 		}
+	}
+	if bestLayout != nil {
+		return true, bestLayout
 	}
 	return false, nil
 }
 
-func detectSSSSpecialHand(cards []Card) *SSSSpecialHand {
-	if len(cards) != 13 {
+func analyzeSixAndHalfPairsGo(cards []Card) (bool, int, *SSSLayout) {
+	byRank := map[int][]Card{}
+	for _, c := range cards {
+		byRank[c.Rank] = append(byRank[c.Rank], c)
+	}
+	for _, list := range byRank {
+		if len(list) >= 5 {
+			return false, 0, nil
+		}
+	}
+	var quadRanks, pairRanks, singleRanks []int
+	tripCount := 0
+	for r, list := range byRank {
+		switch len(list) {
+		case 4:
+			quadRanks = append(quadRanks, r)
+		case 3:
+			tripCount++
+		case 2:
+			pairRanks = append(pairRanks, r)
+		case 1:
+			singleRanks = append(singleRanks, r)
+		}
+	}
+	if tripCount != 0 || len(singleRanks) != 1 || len(pairRanks)+len(quadRanks)*2 != 6 {
+		return false, 0, nil
+	}
+	sort.Slice(quadRanks, func(i, j int) bool { return quadRanks[i] > quadRanks[j] })
+	sort.Slice(pairRanks, func(i, j int) bool { return pairRanks[i] > pairRanks[j] })
+	single := byRank[singleRanks[0]][0]
+
+	var head, mid, tail []Card
+	switch len(quadRanks) {
+	case 0:
+		p1, p2, p3, p4, p5, p6 := byRank[pairRanks[0]], byRank[pairRanks[1]], byRank[pairRanks[2]], byRank[pairRanks[3]], byRank[pairRanks[4]], byRank[pairRanks[5]]
+		tail = append(append(append([]Card{}, p1...), p2...), single)
+		mid = append(append(append([]Card{}, p3...), p4...), p6[0])
+		head = append(append([]Card{}, p5...), p6[1])
+	case 1:
+		q1 := byRank[quadRanks[0]]
+		p1, p2, p3, p4 := byRank[pairRanks[0]], byRank[pairRanks[1]], byRank[pairRanks[2]], byRank[pairRanks[3]]
+		tail = append(append([]Card{}, q1...), single)
+		mid = append(append(append([]Card{}, p1...), p2...), p4[0])
+		head = append(append([]Card{}, p3...), p4[1])
+	case 2:
+		q1, q2 := byRank[quadRanks[0]], byRank[quadRanks[1]]
+		p1, p2 := byRank[pairRanks[0]], byRank[pairRanks[1]]
+		tail = append(append([]Card{}, q1...), single)
+		mid = append(append([]Card{}, q2...), p2[0])
+		head = append(append([]Card{}, p1...), p2[1])
+	default:
+		return false, 0, nil
+	}
+	if isFoulHand(head, mid, tail) {
+		return false, 0, nil
+	}
+	return true, len(quadRanks), &SSSLayout{Head: head, Mid: mid, Tail: tail}
+}
+
+func analyzeFivePairsOneTripletGo(cards []Card) (bool, int, *SSSLayout) {
+	byRank := map[int][]Card{}
+	for _, c := range cards {
+		byRank[c.Rank] = append(byRank[c.Rank], c)
+	}
+	for _, list := range byRank {
+		if len(list) >= 5 {
+			return false, 0, nil
+		}
+	}
+	var quadRanks, tripRanks, pairRanks []int
+	for r, list := range byRank {
+		switch len(list) {
+		case 4:
+			quadRanks = append(quadRanks, r)
+		case 3:
+			tripRanks = append(tripRanks, r)
+		case 2:
+			pairRanks = append(pairRanks, r)
+		}
+	}
+	if len(tripRanks) != 1 || len(pairRanks)+len(quadRanks)*2 != 5 {
+		return false, 0, nil
+	}
+	sort.Slice(quadRanks, func(i, j int) bool { return quadRanks[i] > quadRanks[j] })
+	sort.Slice(pairRanks, func(i, j int) bool { return pairRanks[i] > pairRanks[j] })
+	trip := byRank[tripRanks[0]]
+
+	var head, mid, tail []Card
+	switch len(quadRanks) {
+	case 0:
+		p1, p2, p3, p4, p5 := byRank[pairRanks[0]], byRank[pairRanks[1]], byRank[pairRanks[2]], byRank[pairRanks[3]], byRank[pairRanks[4]]
+		tail = append(append([]Card{}, trip...), p1...)
+		mid = append(append(append([]Card{}, p2...), p3...), p5[0])
+		head = append(append([]Card{}, p4...), p5[1])
+	case 1:
+		q1 := byRank[quadRanks[0]]
+		p1, p2, p3 := byRank[pairRanks[0]], byRank[pairRanks[1]], byRank[pairRanks[2]]
+		tail = append(append([]Card{}, q1...), p3[0])
+		mid = append(append([]Card{}, trip...), p1...)
+		head = append(append([]Card{}, p2...), p3[1])
+	case 2:
+		q1, q2 := byRank[quadRanks[0]], byRank[quadRanks[1]]
+		p1 := byRank[pairRanks[0]]
+		tail = append(append([]Card{}, q1...), p1[0])
+		mid = append(append([]Card{}, q2...), p1[1])
+		head = append([]Card{}, trip...)
+	default:
+		return false, 0, nil
+	}
+	if isFoulHand(head, mid, tail) {
+		return false, 0, nil
+	}
+	return true, len(quadRanks), &SSSLayout{Head: head, Mid: mid, Tail: tail}
+}
+
+func layoutThreeQuadsGo(cards []Card) *SSSLayout {
+	byRank := map[int][]Card{}
+	for _, c := range cards {
+		byRank[c.Rank] = append(byRank[c.Rank], c)
+	}
+	var quadRanks []int
+	for r, list := range byRank {
+		if len(list) >= 4 {
+			quadRanks = append(quadRanks, r)
+		}
+	}
+	if len(quadRanks) < 3 {
 		return nil
+	}
+	sort.Slice(quadRanks, func(i, j int) bool { return quadRanks[i] > quadRanks[j] })
+	q1 := byRank[quadRanks[0]][:4]
+	q2 := byRank[quadRanks[1]][:4]
+	q3 := byRank[quadRanks[2]][:4]
+	used := map[string]bool{}
+	for _, list := range [][]Card{q1, q2, q3} {
+		for _, c := range list {
+			used[c.ID] = true
+		}
+	}
+	single := q3[3]
+	for _, c := range cards {
+		if !used[c.ID] {
+			single = c
+			break
+		}
+	}
+	tail := append(append([]Card{}, q1...), single)
+	mid := append(append([]Card{}, q2...), q3[0])
+	head := []Card{q3[1], q3[2], q3[3]}
+	if !isFoulHand(head, mid, tail) {
+		return &SSSLayout{Head: head, Mid: mid, Tail: tail}
+	}
+	return nil
+}
+
+func layoutFoulFreeGeneralGo(sorted []Card) *SSSLayout {
+	t5 := append([]Card{}, sorted[0:5]...)
+	m5 := append([]Card{}, sorted[5:10]...)
+	h3 := append([]Card{}, sorted[10:13]...)
+	if evaluate5CardTier(m5).ScoreRank > evaluate5CardTier(t5).ScoreRank {
+		t5, m5 = m5, t5
+	}
+	return &SSSLayout{Head: h3, Mid: m5, Tail: t5}
+}
+
+func detectSSSSpecialHandWithLayout(cards []Card) (*SSSSpecialHand, *SSSLayout) {
+	if len(cards) != 13 {
+		return nil, nil
 	}
 	sorted := sortSSSCardsDesc(cards)
 	byRank := map[int]int{}
@@ -767,11 +1151,15 @@ func detectSSSSpecialHand(cards []Card) *SSSSpecialHand {
 	}
 	// 1. 至尊青龙 (36水): 13张同花顺 (2..A)
 	if len(byRank) == 13 && len(bySuit) == 1 {
-		return &SSSSpecialHand{Type: "supreme_dragon", Name: "至尊青龙", BonusWater: 36, Desc: "同花2至A一条龙，直接通杀全场 (+36水)"}
+		return &SSSSpecialHand{Type: "supreme_dragon", Name: "至尊青龙", BonusWater: 36, Desc: "同花2至A一条龙，直接通杀全场 (+36水)"}, &SSSLayout{
+			Head: append([]Card{}, sorted[10:13]...),
+			Mid:  append([]Card{}, sorted[5:10]...),
+			Tail: append([]Card{}, sorted[0:5]...),
+		}
 	}
 	// 2. 一条龙 (26水): 2..A 各1张
 	if len(byRank) == 13 {
-		return &SSSSpecialHand{Type: "dragon", Name: "一条龙", BonusWater: 26, Desc: "2至A十三张通顺无重 (+26水)"}
+		return &SSSSpecialHand{Type: "dragon", Name: "一条龙", BonusWater: 26, Desc: "2至A十三张通顺无重 (+26水)"}, layoutFoulFreeGeneralGo(sorted)
 	}
 	// 3. 十二皇族 (24水): 至少12张 J,Q,K,A
 	royalCount := 0
@@ -781,11 +1169,11 @@ func detectSSSSpecialHand(cards []Card) *SSSSpecialHand {
 		}
 	}
 	if royalCount >= 12 {
-		return &SSSSpecialHand{Type: "twelve_royals", Name: "十二皇族", BonusWater: 24, Desc: "十二张以上J/Q/K/A皇室大牌 (+24水)"}
+		return &SSSSpecialHand{Type: "twelve_royals", Name: "十二皇族", BonusWater: 24, Desc: "十二张以上J/Q/K/A皇室大牌 (+24水)"}, layoutFoulFreeGeneralGo(sorted)
 	}
 	// 4. 三同花顺 (20水)
-	if ok, _ := checkThreeStraightFlushesLayout(sorted); ok {
-		return &SSSSpecialHand{Type: "three_straight_flushes", Name: "三同花顺", BonusWater: 20, Desc: "头中尾三道尽皆同花顺 (+20水)"}
+	if ok, lay := checkThreeStraightFlushesLayout(sorted); ok && lay != nil {
+		return &SSSSpecialHand{Type: "three_straight_flushes", Name: "三同花顺", BonusWater: 20, Desc: "头中尾三道尽皆同花顺 (+20水)"}, lay
 	}
 	// 5. 三分天下/三铁支 (16水)
 	quadCount := 0
@@ -795,60 +1183,116 @@ func detectSSSSpecialHand(cards []Card) *SSSSpecialHand {
 		}
 	}
 	if quadCount >= 3 {
-		return &SSSSpecialHand{Type: "three_quads", Name: "三分天下(三铁支)", BonusWater: 16, Desc: "坐拥三组四条铁支横扫千军 (+16水)"}
+		lay := layoutThreeQuadsGo(sorted)
+		if lay == nil {
+			lay = layoutFoulFreeGeneralGo(sorted)
+		}
+		return &SSSSpecialHand{Type: "three_quads", Name: "三分天下(三铁支)", BonusWater: 16, Desc: "坐拥三组四条铁支横扫千军 (+16水)"}, lay
 	}
-	// 6. 凑一色 (10水): 全红或全黑
-	allRed := true
-	allBlack := true
-	for _, c := range sorted {
-		if c.IsRed {
-			allBlack = false
-		} else {
-			allRed = false
+
+	// 6~9. 收集所有匹配的中/基础特殊牌型（已移除凑一色、全大/全小），取最高水数
+	type spCand struct {
+		sp  *SSSSpecialHand
+		lay *SSSLayout
+	}
+	var cands []spCand
+
+	if ok, qCnt, lay := analyzeFivePairsOneTripletGo(sorted); ok && lay != nil {
+		switch {
+		case qCnt >= 2:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "five_pairs_one_triplet", Name: "五对三条带双四条", BonusWater: 15, Desc: "五对三条带双四条 (两组铁支四条+三条+对子) (+15水)"},
+				lay: lay,
+			})
+		case qCnt == 1:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "five_pairs_one_triplet", Name: "五对三条带四条", BonusWater: 12, Desc: "五对三条带四条 (含一组铁支四条，8+4) (+12水)"},
+				lay: lay,
+			})
+		default:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "five_pairs_one_triplet", Name: "五对三条", BonusWater: 8, Desc: "五副对子加一组三条 (+8水)"},
+				lay: lay,
+			})
 		}
 	}
-	if allRed || allBlack {
-		return &SSSSpecialHand{Type: "all_one_color", Name: "凑一色", BonusWater: 10, Desc: "十三张全红或全黑 (+10水)"}
-	}
-	// 7. 全大/全小 (10水): 全>=8 或 全<=8
-	allBig := true
-	allSmall := true
-	for _, c := range sorted {
-		if c.Rank < 8 {
-			allBig = false
-		}
-		if c.Rank > 8 {
-			allSmall = false
-		}
-	}
-	if allBig || allSmall {
-		return &SSSSpecialHand{Type: "all_big_small", Name: "全大 / 全小", BonusWater: 10, Desc: "清一色8以上全大或8以下全小 (+10水)"}
-	}
-	// 8. 五对三条 (8水) & 六对半 (6水) (严格按不同点数判定，不将同点数 5~8 张拆算为多个对子)
-	distinctPairs := 0
-	hasTriplet := false
-	for _, cnt := range byRank {
-		if cnt == 3 {
-			hasTriplet = true
-		} else if cnt == 2 {
-			distinctPairs++
+
+	if ok, qCnt, lay := analyzeSixAndHalfPairsGo(sorted); ok && lay != nil {
+		switch {
+		case qCnt >= 2:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "six_and_half_pairs", Name: "六对半带双四条", BonusWater: 14, Desc: "六对半带双四条 (两组铁支四条，6+4+4) (+14水)"},
+				lay: lay,
+			})
+		case qCnt == 1:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "six_and_half_pairs", Name: "六对半带四条", BonusWater: 10, Desc: "六对半带四条 (含一组铁支四条，6+4) (+10水)"},
+				lay: lay,
+			})
+		default:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "six_and_half_pairs", Name: "六对半", BonusWater: 6, Desc: "六组对子加单牌 (+6水)"},
+				lay: lay,
+			})
 		}
 	}
-	if hasTriplet && distinctPairs == 5 {
-		return &SSSSpecialHand{Type: "five_pairs_one_triplet", Name: "五对三条", BonusWater: 8, Desc: "五副对子加一组三条 (+8水)"}
+
+	if ok, sfCnt, lay := checkThreeFlushesWithSF(sorted); ok && lay != nil {
+		switch {
+		case sfCnt >= 2:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_flushes", Name: "三同花带双同花顺", BonusWater: 16, Desc: "三同花带双同花顺 (中尾双同花顺，6+5+5) (+16水)"},
+				lay: lay,
+			})
+		case sfCnt == 1:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_flushes", Name: "三同花带同花顺", BonusWater: 11, Desc: "三同花带同花顺 (尾道同花顺，6+5) (+11水)"},
+				lay: lay,
+			})
+		default:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_flushes", Name: "三同花", BonusWater: 6, Desc: "头中尾三道各成同花 (+6水)"},
+				lay: lay,
+			})
+		}
 	}
-	if distinctPairs == 6 {
-		return &SSSSpecialHand{Type: "six_and_half_pairs", Name: "六对半", BonusWater: 6, Desc: "六组对子加单牌 (+6水)"}
+
+	if ok, sfCnt, lay := checkThreeStraightsWithSF(sorted); ok && lay != nil {
+		switch {
+		case sfCnt >= 2:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_straights", Name: "三顺子带双同花顺", BonusWater: 16, Desc: "三顺子带双同花顺 (中尾双同花顺，6+5+5) (+16水)"},
+				lay: lay,
+			})
+		case sfCnt == 1:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_straights", Name: "三顺子带同花顺", BonusWater: 11, Desc: "三顺子带同花顺 (尾道同花顺，6+5) (+11水)"},
+				lay: lay,
+			})
+		default:
+			cands = append(cands, spCand{
+				sp:  &SSSSpecialHand{Type: "three_straights", Name: "三顺子", BonusWater: 6, Desc: "头中尾三道皆为顺子 (+6水)"},
+				lay: lay,
+			})
+		}
 	}
-	// 9. 三同花 (6水)
-	if ok, _ := checkThreeFlushesLayout(sorted); ok {
-		return &SSSSpecialHand{Type: "three_flushes", Name: "三同花", BonusWater: 6, Desc: "头中尾三道各成同花 (+6水)"}
+
+	if len(cands) > 0 {
+		best := cands[0]
+		for _, c := range cands[1:] {
+			if c.sp.BonusWater > best.sp.BonusWater {
+				best = c
+			}
+		}
+		return best.sp, best.lay
 	}
-	// 10. 三顺子 (6水)
-	if ok, _ := checkThreeStraightsLayout(sorted); ok {
-		return &SSSSpecialHand{Type: "three_straights", Name: "三顺子", BonusWater: 6, Desc: "头中尾三道皆为顺子 (+6水)"}
-	}
-	return nil
+
+	return nil, nil
+}
+
+func detectSSSSpecialHand(cards []Card) *SSSSpecialHand {
+	sp, _ := detectSSSSpecialHandWithLayout(cards)
+	return sp
 }
 
 func evaluateSSSLayoutFitness(head, mid, tail []Card) float64 {
@@ -891,25 +1335,10 @@ func autoArrangeThirteen(cards []Card) SSSLayout {
 		return SSSLayout{Head: cards}
 	}
 	sorted := sortSSSCardsDesc(cards)
-	sp := detectSSSSpecialHand(sorted)
-	if sp != nil {
-		if sp.Type == "three_flushes" {
-			if ok, lay := checkThreeFlushesLayout(sorted); ok && lay != nil {
-				lay.SpecialHand = sp
-				return *lay
-			}
-		}
-		if sp.Type == "three_straight_flushes" {
-			if ok, lay := checkThreeStraightFlushesLayout(sorted); ok && lay != nil {
-				lay.SpecialHand = sp
-				return *lay
-			}
-		}
-		if sp.Type == "three_straights" {
-			if ok, lay := checkThreeStraightsLayout(sorted); ok && lay != nil {
-				lay.SpecialHand = sp
-				return *lay
-			}
+	if sp, lay := detectSSSSpecialHandWithLayout(sorted); sp != nil {
+		if lay != nil && !isFoulHand(lay.Head, lay.Mid, lay.Tail) {
+			lay.SpecialHand = sp
+			return *lay
 		}
 		return SSSLayout{
 			Head:        sorted[10:13],
@@ -979,6 +1408,127 @@ func autoArrangeThirteen(cards []Card) SSSLayout {
 }
 
 func breakSpecialHandTie(aCards, bCards []Card, sp *SSSSpecialHand) int {
+	spA, layA := detectSSSSpecialHandWithLayout(aCards)
+	spB, layB := detectSSSSpecialHandWithLayout(bCards)
+
+	// 不同特殊牌型同水数或三同花/三顺子/三同花顺：按推荐阵型尾道 -> 中道 -> 头道逐道比对
+	if spA != nil && spB != nil && (spA.Type != spB.Type ||
+		spA.Type == "three_straight_flushes" || spA.Type == "three_flushes" || spA.Type == "three_straights") {
+		if layA != nil && layB != nil {
+			aT := evaluate5CardTier(layA.Tail).ScoreRank
+			bT := evaluate5CardTier(layB.Tail).ScoreRank
+			if aT != bT {
+				if aT > bT {
+					return 1
+				}
+				return -1
+			}
+			aM := evaluate5CardTier(layA.Mid).ScoreRank
+			bM := evaluate5CardTier(layB.Mid).ScoreRank
+			if aM != bM {
+				if aM > bM {
+					return 1
+				}
+				return -1
+			}
+			aH := evaluate3CardTier(layA.Head).ScoreRank
+			bH := evaluate3CardTier(layB.Head).ScoreRank
+			if aH != bH {
+				if aH > bH {
+					return 1
+				}
+				return -1
+			}
+			return 0
+		}
+	}
+
+	if sp != nil && (sp.Type == "six_and_half_pairs" || sp.Type == "five_pairs_one_triplet") {
+		extractGroups := func(list []Card) (quads []int, trip int, pairs []int, single Card, byRank map[int][]Card) {
+			byRank = map[int][]Card{}
+			for _, c := range list {
+				byRank[c.Rank] = append(byRank[c.Rank], c)
+			}
+			for r, cs := range byRank {
+				switch len(cs) {
+				case 4:
+					quads = append(quads, r)
+				case 3:
+					trip = r
+				case 2:
+					pairs = append(pairs, r)
+				case 1:
+					single = cs[0]
+				}
+			}
+			sort.Slice(quads, func(i, j int) bool { return quads[i] > quads[j] })
+			sort.Slice(pairs, func(i, j int) bool { return pairs[i] > pairs[j] })
+			return
+		}
+		maxSuit := func(cs []Card) int {
+			m := 0
+			for _, c := range cs {
+				if c.SuitVal > m {
+					m = c.SuitVal
+				}
+			}
+			return m
+		}
+		q1, t1, p1, s1, m1 := extractGroups(aCards)
+		q2, t2, p2, s2, m2 := extractGroups(bCards)
+		for i := 0; i < len(q1) && i < len(q2); i++ {
+			if q1[i] != q2[i] {
+				if q1[i] > q2[i] {
+					return 1
+				}
+				return -1
+			}
+		}
+		if t1 != t2 {
+			if t1 > t2 {
+				return 1
+			}
+			return -1
+		}
+		if t1 > 0 {
+			ms1, ms2 := maxSuit(m1[t1]), maxSuit(m2[t2])
+			if ms1 != ms2 {
+				if ms1 > ms2 {
+					return 1
+				}
+				return -1
+			}
+		}
+		for i := 0; i < len(p1) && i < len(p2); i++ {
+			if p1[i] != p2[i] {
+				if p1[i] > p2[i] {
+					return 1
+				}
+				return -1
+			}
+			ms1, ms2 := maxSuit(m1[p1[i]]), maxSuit(m2[p2[i]])
+			if ms1 != ms2 {
+				if ms1 > ms2 {
+					return 1
+				}
+				return -1
+			}
+		}
+		if s1.Rank != s2.Rank {
+			if s1.Rank > s2.Rank {
+				return 1
+			}
+			return -1
+		}
+		if s1.SuitVal != s2.SuitVal {
+			if s1.SuitVal > s2.SuitVal {
+				return 1
+			}
+			return -1
+		}
+		return 0
+	}
+
 	sa := sortSSSCardsDesc(aCards)
 	sb := sortSSSCardsDesc(bCards)
 	for i := 0; i < len(sa) && i < len(sb); i++ {
@@ -997,7 +1547,6 @@ func breakSpecialHandTie(aCards, bCards []Card, sp *SSSSpecialHand) int {
 			return -1
 		}
 	}
-	_ = sp
 	return 0
 }
 

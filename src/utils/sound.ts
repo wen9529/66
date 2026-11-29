@@ -682,6 +682,15 @@ class SoundEffects {
     if (clean.includes('绝大') || clean.includes('无人可压')) return '/audio/unbeatable.mp3';
     if (clean.includes('接风')) return '/audio/jiefeng.mp3';
     if (clean.includes('出清')) return '/audio/clean_out.mp3';
+    if (clean.includes('青龙')) return '/audio/supreme_dragon.mp3';
+    if (clean.includes('一条龙')) return '/audio/dragon.mp3';
+    if (clean.includes('十二皇族')) return '/audio/supreme_dragon.mp3';
+    if (clean.includes('三同花顺')) return '/audio/same_suit_straight.mp3';
+    if (clean.includes('三铁支') || clean.includes('三分天下')) return '/audio/four_with_one.mp3';
+    if (clean.includes('五对三条')) return '/audio/triplet.mp3';
+    if (clean.includes('三同花')) return '/audio/three_flushes.mp3';
+    if (clean.includes('三顺子')) return '/audio/three_straights.mp3';
+    if (clean.includes('六对半')) return '/audio/six_and_half_pairs.mp3';
     if (clean.includes('同花顺')) return '/audio/same_suit_straight.mp3';
     if (clean.includes('四带一') || clean.includes('铁支')) return '/audio/four_with_one.mp3';
     if (clean.includes('俘虏') || clean.includes('葫芦')) return '/audio/fulu.mp3';
@@ -692,17 +701,6 @@ class SoundEffects {
     if (clean.includes('过')) return '/audio/pass.mp3';
     if (clean.includes('比水') || clean.includes('开牌')) return '/audio/shisanshui_compare.mp3';
     if (clean.includes('五同')) return '/audio/five_of_a_kind.mp3';
-    if (clean.includes('青龙')) return '/audio/supreme_dragon.mp3';
-    if (clean.includes('一条龙')) return '/audio/dragon.mp3';
-    if (clean.includes('十二皇族')) return '/audio/supreme_dragon.mp3';
-    if (clean.includes('三同花顺')) return '/audio/same_suit_straight.mp3';
-    if (clean.includes('三铁支') || clean.includes('三分天下')) return '/audio/four_with_one.mp3';
-    if (clean.includes('凑一色')) return '/audio/flush.mp3';
-    if (clean.includes('全大') || clean.includes('全小')) return '/audio/high_card.mp3';
-    if (clean.includes('五对三条')) return '/audio/triplet.mp3';
-    if (clean.includes('三同花')) return '/audio/three_flushes.mp3';
-    if (clean.includes('三顺子')) return '/audio/three_straights.mp3';
-    if (clean.includes('六对半')) return '/audio/six_and_half_pairs.mp3';
 
     // 3. 麻将筒/饼兼容匹配 (如 "三筒" -> "三饼")
     if (/^[一二三四五六七八九]筒$/.test(clean)) {

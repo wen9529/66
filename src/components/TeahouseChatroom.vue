@@ -15,11 +15,10 @@
         <button
           type="button"
           @click="$emit('leave')"
-          class="px-3 py-1.5 rounded-xl bg-[#EFE5D3] hover:bg-[#E5D7C2] text-[#3C2C1E] text-xs sm:text-sm font-black transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer border border-[#D8C7B0] shadow-xs shrink-0"
+          class="px-3 py-1.5 rounded-xl bg-[#EFE5D3] hover:bg-[#E5D7C2] text-[#3C2C1E] text-xs sm:text-sm font-black transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer border border-[#D8C7B0] shadow-xs shrink-0 whitespace-nowrap"
           title="返回游戏大厅"
         >
-          <span>🏠</span>
-          <span class="hidden sm:inline">返回大厅</span>
+          <span>游戏大厅</span>
         </button>
 
         <!-- Current Game & Seat Status Banner -->
